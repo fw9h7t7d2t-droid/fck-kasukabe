@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f5a32">
+<title>体力測定ノート</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap" rel="stylesheet">
+<script src="../firebase-config.js"></script>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f2,#0b1a12);--card:light-dark(#fff,#13281c);--ink:light-dark(#10211a,#e9efe9);--mut:light-dark(#5d6e64,#9db3a5);--g:#0f5a32;--g2:light-dark(#0f5a32,#2f8f5a);--gold:#c9a227;--line:light-dark(#dfe5dc,#24402f);--red:light-dark(#c0392b,#ff7b6b)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+.num{font-family:Oswald,"Zen Kaku Gothic New",sans-serif;font-variant-numeric:tabular-nums}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;border-radius:10px;border:0;cursor:pointer;padding:0 16px;font-weight:700}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+input,select,textarea{min-height:44px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);padding:8px 10px;width:100%}
+.wrap{max-width:960px;margin:0 auto;padding:0 max(4vw,14px) 48px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--g);color:#fff;padding:14px max(4vw,14px) 0}
+.hrow{max-width:960px;margin:0 auto;display:flex;align-items:center;gap:12px}
+.crest{width:38px;height:38px;flex:none}
+h1{font-size:22px;margin:0;line-height:1.1;font-weight:900}
+.sub{font-size:13px;opacity:.8}
+.st{margin-left:auto;font-size:12px;background:rgba(255,255,255,.14);padding:4px 10px;border-radius:99px;white-space:nowrap}
+nav{max-width:960px;margin:12px auto 0;display:flex;gap:4px;overflow-x:auto}
+nav button{background:transparent;color:#fff;opacity:.75;border-radius:10px 10px 0 0;flex:none}
+nav button[aria-selected=true]{background:var(--bg);color:var(--ink);opacity:1}
+</style>
+<header>
+<div class="hrow">
+<svg class="crest" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="#0b4426" stroke="#c9a227" stroke-width="2"/><path d="M11 29c-4-6-3-13 2-18M29 29c4-6 3-13-2-18" stroke="#c9a227" stroke-width="2" fill="none"/><circle cx="20" cy="20" r="6" fill="#fff"/><path d="M20 15l3 2.5-1 3.5h-4l-1-3.5z" fill="#10211a"/></svg>
+<div><h1>体力測定ノート</h1><div class="sub">FC KASUKABE ・ Yo-Yoテスト</div></div>
+<span class="st" id="st">接続中…</span>
+</div>
+<nav role="tablist">
+<button role="tab" data-v="input" aria-selected="true">記録する</button>
+<button role="tab" data-v="rank" aria-selected="false">ランキング</button>
+<button role="tab" data-v="players" aria-selected="false">選手</button>
+<button role="tab" data-v="data" aria-selected="false">データ</button>
+</nav>
+</header>
+
+<style>
+.view{display:none;padding-top:18px}.view.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.grid2{display:grid;gap:14px}
+@media(min-width:720px){.grid2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px;font-weight:700}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 120px}
+.seg{display:flex;border:1.5px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{flex:1;border-radius:0;background:transparent;color:var(--mut)}
+.seg button.on{background:var(--g2);color:#fff}
+.big{background:var(--g);color:#fff;border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:6px;position:relative;overflow:hidden}
+.big .d{font-size:clamp(56px,14vw,88px);line-height:1;font-weight:700}
+.big .d small{font-size:24px;margin-left:4px;opacity:.8}
+.big .k{font-size:14px;opacity:.85}
+.track{height:22px;border-radius:6px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.14) 0 2px,transparent 2px 10%);position:relative;margin-top:8px}
+.track i{position:absolute;inset:0 auto 0 0;background:var(--gold);border-radius:6px;transition:width .5s}
+.pri{background:var(--gold);color:#1b1503;width:100%;margin-top:14px}
+.ghost{background:transparent;border:1.5px solid var(--line);color:var(--ink)}
+.msg{font-size:14px;color:var(--g2);min-height:22px;margin-top:6px;font-weight:700;white-space:pre-wrap}
+details{margin-top:14px}summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+textarea{min-height:140px;font-family:inherit}
+.hint{font-size:13px;color:var(--mut)}
+</style>
+<main class="wrap">
+<section class="view on" id="v-input">
+<div class="grid2">
+<div class="card">
+<div class="row">
+<div><label for="fDate">測定日</label><input type="date" id="fDate"></div>
+<div><label>テスト</label><div class="seg" id="fTest"><button data-t="IR1" class="on">IR1</button><button data-t="IR2">IR2</button></div></div>
+</div>
+<label for="fPlayer">選手</label>
+<select id="fPlayer"></select>
+<input id="fNew" placeholder="新しい選手の名前" style="display:none;margin-top:8px">
+<div class="row">
+<div><label for="fLv">到達レベル</label><select id="fLv" class="num"></select></div>
+<div><label for="fSh">シャトル</label><select id="fSh" class="num"></select></div>
+</div>
+<label for="fNote">メモ（任意）</label>
+<input id="fNote" placeholder="例：途中で足をつった">
+<button class="pri" id="save">この記録を保存</button>
+<div class="msg" id="msg" role="status"></div>
+</div>
+<div>
+<div class="big">
+<span class="k" id="bigLabel">Yo-Yo IR1 ・ レベル 5.1</span>
+<span class="d num" id="bigD">40<small>m</small></span>
+<span class="k">推定VO2max <b class="num" id="bigV">–</b> ml/kg/分</span>
+<div class="track"><i id="bigT" style="width:2%"></i></div>
+<span class="k" style="font-size:12px">バー：IR1は2,400m（レベル20付近）、IR2は1,200mを満タンとした目安</span>
+</div>
+<details class="card" style="margin-top:14px">
+<summary>まとめて貼り付けて登録</summary>
+<p class="hint">1行に1人。「名前 レベル.シャトル」の形で。距離（m）だけでもOK。上の測定日・テストで登録されます。</p>
+<textarea id="bulk" placeholder="田中 16.4&#10;佐藤 15-8&#10;鈴木 1320m"></textarea>
+<button class="pri" id="bulkSave">まとめて保存</button>
+<div class="msg" id="bulkMsg" role="status"></div>
+</details>
+</div>
+</div>
+</section>
+
+<style>
+.bars{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.bar{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center}
+.bar .rk{font-weight:700;text-align:right;color:var(--mut)}
+.bar .rk.top{color:var(--gold)}
+.bar .nm{font-weight:700;display:flex;justify-content:space-between;gap:8px}
+.bar .lv{font-size:13px;color:var(--mut);white-space:nowrap}
+.bar .tr{height:12px;background:var(--line);border-radius:6px;margin-top:3px}
+.bar .tr i{display:block;height:100%;background:var(--g2);border-radius:6px}
+.bar .dv{text-align:right;white-space:nowrap}
+.bar .dv b{font-size:20px}
+.up{color:var(--g2);font-size:12px}.dn{color:var(--red);font-size:12px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.stats div{background:var(--bg);border-radius:12px;padding:10px;text-align:center}
+.stats b{display:block;font-size:24px}.stats span{font-size:12px;color:var(--mut)}
+.empty{color:var(--mut);text-align:center;padding:30px 10px}
+</style>
+<section class="view" id="v-rank">
+<div class="card">
+<label for="rSess">測定回</label>
+<select id="rSess"></select>
+<div class="stats" id="rStats"></div>
+<div class="bars" id="rBars"></div>
+</div>
+</section>
+
+<style>
+.plist{display:flex;flex-direction:column;gap:8px}
+.pitem{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;width:100%;text-align:left;font-weight:400;min-height:56px}
+.pitem .no{width:34px;height:34px;border-radius:50%;background:var(--g2);color:#fff;display:grid;place-items:center;font-weight:700;flex:none}
+.pitem .best{margin-left:auto;text-align:right;white-space:nowrap}
+.hist{margin-top:12px}
+.hrow2{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.del{background:transparent;color:var(--red);padding:0 8px;min-height:36px;font-size:13px}
+</style>
+<section class="view" id="v-players">
+<div class="card" id="pDetail" style="display:none;margin-bottom:14px"></div>
+<div class="row" style="margin-bottom:12px">
+<input id="pNo" placeholder="背番号" inputmode="numeric" style="flex:0 1 90px">
+<input id="pName" placeholder="選手名">
+<button class="pri" id="pAdd" style="margin:0;flex:0 0 auto">追加</button>
+</div>
+<p class="hint" style="margin-top:0">背番号か名前を目標逆算ノートと同じにしておくと、Yo-Yoの結果が自動で目標逆算ノートに反映されます。</p>
+<div class="plist" id="plist"></div>
+</section>
+
+<section class="view" id="v-data">
+<div class="card">
+<p class="hint" style="margin-top:0">全記録をCSVでコピーしてスプレッドシートに貼れます。</p>
+<button class="pri" id="copy" style="margin-top:0">CSVをコピー</button>
+<div class="msg" id="copyMsg" role="status"></div>
+<textarea id="csv" readonly style="margin-top:10px;font-size:13px"></textarea>
+<details class="card" style="margin-top:14px">
+<summary>CSVから取り込む（以前のアプリからの引っ越し用）</summary>
+<p class="hint">前の体力測定ノートの「CSVをコピー」で出した内容を貼り付けると、選手と記録をまとめて登録します。同じ選手・同じ日・同じテストの記録は二重に登録されません。</p>
+<textarea id="impCsv" placeholder="測定日,テスト,背番号,選手,レベル,距離m,推定VO2max,メモ"></textarea>
+<button class="pri" id="impSave">取り込む</button>
+<div class="msg" id="impMsg" role="status"></div>
+</details>
+<p class="hint">距離＝到達シャトル数×40m。推定VO2maxはBangsboらの換算式（IR1：距離×0.0084＋36.4／IR2：距離×0.0136＋45.3）による目安で、主に大人向けの式です。</p>
+</div>
+</section>
+</main>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+
+// Level tables: each shuttle = 2×20m = 40m
+const build=start=>{const steps=[[start,1],[start+4,1],[start+6,2],[start+7,3],[start+8,4]];for(let l=start+9;l<=start+18;l++)steps.push([l,8]);const out=[];let d=0;for(const[l,n]of steps)for(let s=1;s<=n;s++){d+=40;out.push({lv:l,sh:s,d})}return out};
+const TABLE={IR1:build(5),IR2:build(11)};
+const FULL={IR1:2400,IR2:1200};
+const vo2=(t,d)=>d?(t==='IR1'?d*0.0084+36.4:d*0.0136+45.3).toFixed(1):'–';
+const lvOf=(t,d)=>{const r=TABLE[t].find(x=>x.d===d);return r?r.lv+'.'+r.sh:'–'};
+
+const S={players:[],results:[],test:'IR1',sel:null};
+let db=null,mode='wait';
+// Firebase のコレクション名（目標逆算ノートもここを読む）
+const COL={players:'yoyoPlayers',results:'yoyoResults'};
+
+// ---------- storage ----------
+const LS='yoyo-note-v1';
+const saveLocal=()=>{try{localStorage.setItem(LS,JSON.stringify({players:S.players,results:S.results}))}catch(e){}};
+const loadLocal=()=>{try{const j=JSON.parse(localStorage.getItem(LS)||'{}');S.players=j.players||[];S.results=j.results||[]}catch(e){}};
+async function put(col,obj){
+  if(mode==='db'){await db.collection(COL[col]).doc(obj.id).set(obj)}
+  else{const arr=S[col];const i=arr.findIndex(x=>x.id===obj.id);i<0?arr.push(obj):arr[i]=obj;saveLocal();render()}
+}
+async function del(col,id){
+  if(mode==='db'){await db.collection(COL[col]).doc(id).delete()}
+  else{S[col]=S[col].filter(x=>x.id!==id);saveLocal();render()}
+}
+function goLocal(){if(mode!=='wait')return;mode='local';loadLocal();$('#st').textContent='この端末に保存';render()}
+
+// ---------- input ----------
+$('#fDate').value=today();
+function fillLv(){
+  const t=TABLE[S.test];const lvs=[...new Set(t.map(x=>x.lv))];
+  const cur=+$('#fLv').value;
+  $('#fLv').innerHTML=lvs.map(l=>`<option value="${l}">${l}</option>`).join('');
+  $('#fLv').value=lvs.includes(cur)?cur:lvs[0];fillSh();
+}
+function fillSh(){
+  const l=+$('#fLv').value;const sh=TABLE[S.test].filter(x=>x.lv===l);const cur=+$('#fSh').value;
+  $('#fSh').innerHTML=sh.map(x=>`<option value="${x.sh}">${x.sh}</option>`).join('');
+  if(sh.some(x=>x.sh===cur))$('#fSh').value=cur;updBig();
+}
+function curDist(){const l=+$('#fLv').value,s=+$('#fSh').value;return(TABLE[S.test].find(x=>x.lv===l&&x.sh===s)||{}).d||0}
+function updBig(){
+  const d=curDist();
+  $('#bigLabel').textContent=`Yo-Yo ${S.test} ・ レベル ${$('#fLv').value}.${$('#fSh').value}`;
+  $('#bigD').innerHTML=d.toLocaleString()+'<small>m</small>';
+  $('#bigV').textContent=vo2(S.test,d);
+  $('#bigT').style.width=Math.min(100,d/FULL[S.test]*100)+'%';
+}
+$('#fTest').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.test=b.dataset.t;for(const x of $('#fTest').children)x.classList.toggle('on',x===b);fillLv()});
+$('#fLv').addEventListener('change',fillSh);$('#fSh').addEventListener('change',updBig);
+$('#fPlayer').addEventListener('change',()=>{$('#fNew').style.display=$('#fPlayer').value==='__new'?'block':'none'});
+
+async function ensurePlayer(name,no){
+  name=name.trim();let p=S.players.find(x=>x.name===name);
+  if(!p){p={id:uid(),name,no:no||''};await put('players',p);if(mode==='db')S.players.push(p)}
+  else if(no&&!p.no){p={...p,no};await put('players',p);if(mode==='db'){const i=S.players.findIndex(x=>x.id===p.id);S.players[i]=p}}
+  return p;
+}
+$('#save').addEventListener('click',async()=>{
+  const m=$('#msg');
+  try{
+    let pid=$('#fPlayer').value;
+    if(pid==='__new'||!pid){const n=$('#fNew').value.trim();if(!n){m.textContent='選手名を入れてください';return}pid=(await ensurePlayer(n)).id;$('#fNew').value=''}
+    const d=curDist();const p=S.players.find(x=>x.id===pid);
+    await put('results',{id:uid(),pid,date:$('#fDate').value||today(),test:S.test,dist:d,note:$('#fNote').value.trim(),at:Date.now()});
+    $('#fNote').value='';m.textContent=`${p?p.name:''}：${d}m を保存しました`;
+    const opts=[...$('#fPlayer').options].filter(o=>o.value&&o.value!=='__new');const i=opts.findIndex(o=>o.value===pid);
+    if(i>=0&&opts[i+1])$('#fPlayer').value=opts[i+1].value;
+  }catch(e){m.textContent='保存できませんでした：'+e.message}
+});
+
+function parseLine(line,t){
+  const mm=line.trim().match(/^(.+?)[\s　,、:：]+(\d+)\s*(?:[.\-ー－]\s*(\d+)|(m|ｍ))?\s*$/i);
+  if(!mm)return null;
+  const name=mm[1].replace(/^\d+[\s　.]*/,'').trim()||mm[1].trim();
+  if(mm[3]){const r=TABLE[t].find(x=>x.lv===+mm[2]&&x.sh===+mm[3]);return r?{name,d:r.d}:null}
+  const d=+mm[2];if(d%40===0&&d>0)return{name,d};return null;
+}
+$('#bulkSave').addEventListener('click',async()=>{
+  const lines=$('#bulk').value.split(/\n/).filter(x=>x.trim());const bad=[];let ok=0;
+  for(const ln of lines){
+    const r=parseLine(ln,S.test);if(!r){bad.push(ln);continue}
+    try{const p=await ensurePlayer(r.name);await put('results',{id:uid(),pid:p.id,date:$('#fDate').value||today(),test:S.test,dist:r.d,note:'',at:Date.now()});ok++}catch(e){bad.push(ln)}
+  }
+  $('#bulk').value=bad.join('\n');
+  $('#bulkMsg').textContent=`${ok}件保存`+(bad.length?`／読めなかった行が${bad.length}件残っています`:'');
+});
+
+// ---------- CSV import ----------
+function parseCSV(text){
+  const rows=[];let row=[],f='',q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){if(c==='"'){if(text[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+    else if(c==='"')q=true;else if(c===','){row.push(f);f=''}
+    else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(f);f='';if(row.some(x=>x.trim()))rows.push(row);row=[]}
+    else f+=c}
+  row.push(f);if(row.some(x=>x.trim()))rows.push(row);return rows;
+}
+$('#impSave').addEventListener('click',async()=>{
+  const m=$('#impMsg');const rows=parseCSV($('#impCsv').value.trim());
+  if(rows.length<2){m.textContent='CSVが読めませんでした';return}
+  const h=rows[0].map(x=>x.trim());const ci=n=>h.indexOf(n);
+  const iD=ci('測定日'),iT=ci('テスト'),iN=ci('背番号'),iP=ci('選手'),iM=ci('距離m'),iNote=ci('メモ');
+  if([iD,iT,iP,iM].some(i=>i<0)){m.textContent='見出し行（測定日,テスト,背番号,選手,距離m）が見つかりません';return}
+  let ok=0,skip=0;
+  for(const r of rows.slice(1)){
+    const date=(r[iD]||'').trim(),test=(r[iT]||'').trim(),name=(r[iP]||'').trim(),dist=+r[iM];
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!name||!dist||!TABLE[test]){skip++;continue}
+    try{
+      const p=await ensurePlayer(name,iN>=0?(r[iN]||'').trim():'');
+      if(S.results.some(x=>x.pid===p.id&&x.date===date&&x.test===test&&x.dist===dist)){skip++;continue}
+      const rec={id:uid(),pid:p.id,date,test,dist,note:iNote>=0?(r[iNote]||'').trim():'',at:Date.now()};
+      await put('results',rec);if(mode==='db')S.results.push(rec);ok++;
+    }catch(e){skip++}
+  }
+  m.textContent=`${ok}件取り込みました`+(skip?`（${skip}件は重複か読めない行のため飛ばしました）`:'');
+  if(ok)$('#impCsv').value='';
+});
+
+// ---------- render ----------
+const pname=id=>(S.players.find(p=>p.id===id)||{name:'(削除済み)'}).name;
+const sortP=()=>[...S.players].sort((a,b)=>(+a.no||999)-(+b.no||999)||a.name.localeCompare(b.name,'ja'));
+function prevOf(r){return S.results.filter(x=>x.pid===r.pid&&x.test===r.test&&x.date<r.date).sort((a,b)=>b.date.localeCompare(a.date))[0]}
+function delta(r){const p=prevOf(r);if(!p)return'';const d=r.dist-p.dist;return d>0?`<span class="up">▲${d}m</span>`:d<0?`<span class="dn">▼${-d}m</span>`:'<span class="hint">±0</span>'}
+
+function render(){
+  const cur=$('#fPlayer').value;
+  $('#fPlayer').innerHTML=sortP().map(p=>`<option value="${esc(p.id)}">${p.no?esc(p.no)+' ':''}${esc(p.name)}</option>`).join('')+'<option value="__new">＋ 新しい選手を追加</option>';
+  if([...$('#fPlayer').options].some(o=>o.value===cur))$('#fPlayer').value=cur;
+  $('#fNew').style.display=$('#fPlayer').value==='__new'?'block':'none';
+  renderRank();renderPlayers();renderCsv();
+}
+function renderRank(){
+  const keys=[...new Set(S.results.map(r=>r.date+'|'+r.test))].sort().reverse();
+  const cur=$('#rSess').value;
+  $('#rSess').innerHTML=keys.map(k=>{const[d,t]=k.split('|');return`<option value="${esc(k)}">${esc(d.replace(/-/g,'/'))} ・ ${esc(t)}</option>`}).join('');
+  if(keys.includes(cur))$('#rSess').value=cur;
+  const k=$('#rSess').value;
+  if(!k){$('#rStats').innerHTML='';$('#rBars').innerHTML='<div class="empty">まだ記録がありません。「記録する」から入力してください。</div>';return}
+  const[d,t]=k.split('|');
+  const m={};for(const r of S.results.filter(r=>r.date===d&&r.test===t))if(!m[r.pid]||r.dist>m[r.pid].dist)m[r.pid]=r;
+  const rows=Object.values(m).sort((a,b)=>b.dist-a.dist);
+  const max=Math.max(...rows.map(r=>r.dist),1);const avg=Math.round(rows.reduce((s,r)=>s+r.dist,0)/rows.length);
+  $('#rStats').innerHTML=`<div><b class="num">${rows.length}</b><span>人</span></div><div><b class="num">${avg.toLocaleString()}</b><span>平均 m</span></div><div><b class="num">${max.toLocaleString()}</b><span>最高 m</span></div>`;
+  let rank=0,prev=-1;
+  $('#rBars').innerHTML=rows.map((r,i)=>{if(r.dist!==prev){rank=i+1;prev=r.dist}return`<div class="bar"><span class="rk num ${rank<=3?'top':''}">${rank}</span><div><div class="nm"><span>${esc(pname(r.pid))}</span><span class="lv num">Lv ${lvOf(t,r.dist)} ・ VO2 ${vo2(t,r.dist)}</span></div><div class="tr"><i style="width:${r.dist/max*100}%"></i></div></div><span class="dv"><b class="num">${r.dist.toLocaleString()}</b>m<br>${delta(r)}</span></div>`}).join('');
+}
+function renderPlayers(){
+  const best=pid=>{const rs=S.results.filter(r=>r.pid===pid&&r.test==='IR1');return rs.length?Math.max(...rs.map(r=>r.dist)):null};
+  $('#plist').innerHTML=S.players.length?sortP().map(p=>{const b=best(p.id);const n=S.results.filter(r=>r.pid===p.id).length;return`<button class="pitem" data-id="${esc(p.id)}"><span class="no num">${esc(p.no||'–')}</span><span><b>${esc(p.name)}</b><br><span class="hint">${n}回測定</span></span><span class="best">${b?`<b class="num">${b.toLocaleString()}</b>m<br><span class="hint">IR1自己ベスト</span>`:'<span class="hint">記録なし</span>'}</span></button>`}).join(''):'<div class="empty">選手がいません。上で追加するか、記録入力時に追加できます。</div>';
+  const det=$('#pDetail');const p=S.players.find(x=>x.id===S.sel);
+  if(!p){det.style.display='none';return}
+  const rs=S.results.filter(r=>r.pid===p.id).sort((a,b)=>b.date.localeCompare(a.date)||b.at-a.at);
+  det.style.display='block';
+  det.innerHTML=`<div class="row" style="align-items:center"><h2 style="margin:0;font-size:22px;flex:1 1 auto">${p.no?esc(p.no)+' ':''}${esc(p.name)}</h2><button class="ghost" id="pClose" style="flex:0 0 auto">閉じる</button></div>
+  <div class="hist">${rs.length?rs.map(r=>`<div class="hrow2"><span class="num hint">${esc(r.date.replace(/-/g,'/'))}</span><span><b class="num">${r.dist.toLocaleString()}m</b> <span class="hint num">${esc(r.test)} Lv${lvOf(r.test,r.dist)}</span> ${delta(r)}${r.note?`<br><span class="hint">${esc(r.note)}</span>`:''}</span><span class="num hint">VO2 ${vo2(r.test,r.dist)}</span><button class="del" data-rid="${esc(r.id)}">削除</button></div>`).join(''):'<div class="empty">記録なし</div>'}</div>
+  <button class="del" id="pDel" style="margin-top:10px">この選手を削除</button>`;
+}
+function renderCsv(){
+  const rows=[['測定日','テスト','背番号','選手','レベル','距離m','推定VO2max','メモ']];
+  for(const r of [...S.results].sort((a,b)=>a.date.localeCompare(b.date)||b.dist-a.dist)){const p=S.players.find(x=>x.id===r.pid)||{};rows.push([r.date,r.test,p.no||'',p.name||'',lvOf(r.test,r.dist),r.dist,vo2(r.test,r.dist),r.note||''])}
+  $('#csv').value=rows.map(r=>r.map(c=>/[",\n]/.test(String(c))?'"'+String(c).replace(/"/g,'""')+'"':c).join(',')).join('\n');
+}
+$('#rSess').addEventListener('change',renderRank);
+$('#plist').addEventListener('click',e=>{const b=e.target.closest('.pitem');if(!b)return;S.sel=b.dataset.id;renderPlayers();$('#pDetail').scrollIntoView({behavior:'smooth',block:'start'})});
+$('#pDetail').addEventListener('click',async e=>{
+  if(e.target.id==='pClose'){S.sel=null;renderPlayers()}
+  const rid=e.target.dataset.rid;if(rid){if(e.target.dataset.ok){await del('results',rid)}else{e.target.dataset.ok=1;e.target.textContent='本当に削除'}}
+  if(e.target.id==='pDel'){if(e.target.dataset.ok){const id=S.sel;for(const r of S.results.filter(r=>r.pid===id))await del('results',r.id);await del('players',id);S.sel=null}else{e.target.dataset.ok=1;e.target.textContent='記録ごと削除します。もう一度押してください'}}
+});
+$('#pAdd').addEventListener('click',async()=>{const n=$('#pName').value.trim();if(!n)return;const ex=S.players.find(p=>p.name===n);await put('players',{id:ex?ex.id:uid(),name:n,no:$('#pNo').value.trim()});$('#pName').value='';$('#pNo').value=''});
+$('#copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('#csv').value);$('#copyMsg').textContent='コピーしました'}catch(e){$('#csv').select();$('#copyMsg').textContent='下の欄を長押ししてコピーしてください'}});
+document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;for(const x of document.querySelectorAll('nav button'))x.setAttribute('aria-selected',x===b);for(const v of document.querySelectorAll('.view'))v.classList.toggle('on',v.id==='v-'+b.dataset.v)});
+
+fillLv();render();
+
+// ---------- Firebase ----------
+const loadScript=src=>new Promise((ok,ng)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=ng;document.head.appendChild(s)});
+const timer=setTimeout(goLocal,10000);
+(async()=>{
+  const cfg=window.FIREBASE_CONFIG;
+  if(!cfg||!cfg.apiKey){clearTimeout(timer);goLocal();return}
+  try{
+    const base='https://www.gstatic.com/firebasejs/10.12.2/';
+    await loadScript(base+'firebase-app-compat.js');await loadScript(base+'firebase-firestore-compat.js');
+    if(!firebase.apps.length)firebase.initializeApp(cfg);
+    db=firebase.firestore();
+    const on=col=>db.collection(COL[col]).onSnapshot(snap=>{
+      if(mode==='wait'){clearTimeout(timer);mode='db';$('#st').textContent='クラウド保存'}
+      if(mode!=='db')return;
+      S[col]=snap.docs.map(d=>({...d.data(),id:d.id}));render();
+    },err=>{$('#st').textContent='読み込みエラー';console.warn(err)});
+    on('players');on('results');
+  }catch(e){console.warn(e);clearTimeout(timer);goLocal()}
+})();
+}
+</script>
+</body>
+</html>
