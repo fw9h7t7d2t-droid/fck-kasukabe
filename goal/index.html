@@ -309,7 +309,7 @@ async function renderHome(){
   </div>
   <div class="card">
     <h2>選手の人はここ</h2>
-    ${list.length? list.map(p=>`<div class="list-item" data-id="${esc(p.id)}"><div class="num">${esc(p.number||"-")}</div><div class="grow"><b>${esc(p.name)}</b><div class="muted">${p.needsSetup?'<span class="badge b-none">目標未設定</span> タップして目標を決めよう':esc(p.goal||"目標未設定")}</div></div><span class="muted">›</span></div>`).join("") : `<div class="muted">まだ誰も登録していません</div>`}
+    ${list.length? list.map(p=>`<div class="list-item" data-id="${esc(p.id)}"><div class="num">${esc(p.number||"-")}</div><div class="grow"><b>${esc(p.name)}</b>${p.pin?"":'<div class="muted">はじめての人はタップ</div>'}</div><span class="muted">›</span></div>`).join("") : `<div class="muted">まだ誰も登録していません</div>`}
     <button class="btn gold block" style="margin-top:12px" id="newP">＋ 自分を登録する</button>
   </div>
   <div class="card">
