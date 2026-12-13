@@ -190,6 +190,9 @@ const T = s => Date.parse(s+"T00:00:00");
 const today = () => { const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
 const fmt = n => { if(n==null||isNaN(n)) return "-"; const r=Math.round(n*10)/10; return String(r); };
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+/* 項目ごとの桁数（今の数字・目標の数字に合わせる。回数なら整数、タイムなら小数1桁など） */
+const decOf = it => Math.min(2, Math.max(...[it.start,it.target].map(v=>{ const s=String(v??""); return s.includes(".")?s.split(".")[1].length:0; })));
+const fv = (v,it) => { if(v==null||v===""||isNaN(v)) return "-"; const k=10**decOf(it); return String(Math.round(+v*k)/k); };
 function addMonths(s,n){ const d=new Date(T(s)); d.setMonth(d.getMonth()+n); return d.toISOString().slice(0,10); }
 function toast(m){ const t=$("#toast"); t.textContent=m; t.classList.add("on"); setTimeout(()=>t.classList.remove("on"),1800); }
 
@@ -396,7 +399,7 @@ function renderPlayer(){
   $("#title").innerHTML=`${esc(p.name||"新しい選手")}<span class="sub">${coach?"コーチとして閲覧中":"FC KASUKABE"}</span>`;
   $("#hbtn").innerHTML=`<button id="out">${coach?"一覧へ":"戻る"}</button>`;
   $("#out").onclick=()=>{ S.view=coach?"coach":"home"; if(!coach)S.role=null; render(); };
-  const tabs=[["dash","📈","進み具合"],["plan","🗓","逆算表"],["rec","✏️","記録する"],["setup","🎯","目標設定"]];
+  const tabs=[["dash","📈","進み具合"],["plan","🗓","逆算表"],["rec","✏️","月の記録"],["setup","🎯","目標設定"]];
   $("#tabs").style.display="flex";
   $("#tabs").innerHTML=tabs.map(t=>`<button class="${S.tab===t[0]?"on":""}" data-t="${t[0]}"><b>${t[1]}</b>${t[2]}</button>`).join("");
   document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{ if((p.isNew||p.needsSetup)&&b.dataset.t!=="setup"){toast("先に目標を設定して保存しよう");return;} S.tab=b.dataset.t; render(); window.scrollTo(0,0); });
@@ -412,6 +415,12 @@ function renderDash(){
     <h2 style="font-size:18px;margin:2px 0 6px">${esc(p.goal)}</h2>
     <div class="muted">期限 ${esc(p.deadline)}（${o.daysLeft>=0?"あと"+o.daysLeft+"日":"期限を過ぎました"}）</div>
   </div>
+  ${(()=>{ const mi=curMonthIdx(p), ms=months(p), m=ms[mi]; const its=(p.items||[]);
+    return `<div class="card"><h3>📅 ${+m.key.slice(5)}月のノルマ</h3><div class="muted" style="margin-bottom:6px">${+m.key.slice(5)}月の終わりまでにここまで</div>
+    ${its.map(it=>{ if(it.src){ const s=itemStatus(p,it); return `<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><span class="grow"><b>${esc(it.name)}</b><div class="muted">コーチのノルマ ${it.norm?fmt(it.norm)+"m":"未設定"}</div></span><span style="font-weight:800;color:${s.key==="ok"?"var(--ok)":s.key==="late"?"var(--late)":"var(--muted)"}">${s.latest==null?"未測定":fmt(s.latest)+"m "+(s.key==="ok"?"✓":s.key==="late"?"✕":"")}</span></div>`; }
+      const g=monthGoal(p,it,mi); const a=monthRec(p,it,m.key); const ok=a!=null&&reached(it,a,g.tgt);
+      return `<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><span class="grow"><b>${esc(it.name)}</b> <span style="font-weight:800">${fv(g.tgt,it)}${esc(it.unit)}</span><div class="muted">先月から ${sgn(g.inc,it)}${esc(it.unit)}</div></span><span style="font-weight:800;color:${a==null?"var(--muted)":ok?"var(--ok)":"var(--late)"}">${a==null?"未記録":fv(a,it)+esc(it.unit)+(ok?" ✓":" ✕")}</span></div>`; }).join("")}
+    <button class="btn ghost block" style="margin-top:10px" id="goRec">${+m.key.slice(5)}月の記録をつける</button></div>`; })()}
   <div class="card">
     <h3>全体の進み具合</h3>
     <div class="muted" style="margin:6px 0 3px">達成度 ${Math.round(o.prog)}%</div><div class="bar"><i style="width:${o.prog}%"></i></div>
@@ -426,10 +435,11 @@ function renderDash(){
     return `<div class="card">
       <div class="row"><h3 class="grow" style="margin:0">${esc(it.name)}</h3><span class="badge b-${s.key}">${s.label}</span></div>
       ${s.norm?`<div class="muted" style="margin:4px 0 8px">今 <b style="color:${s.key==="ok"?"var(--ok)":s.key==="late"?"var(--late)":"var(--text)"};font-size:15px">${s.latest==null?"-":fmt(s.latest)}</b>m → ノルマ ${it.norm?fmt(it.norm)+"m":"（コーチが設定）"}<br>体力測定ノートの記録が自動で入ります</div>`
-      :`<div class="muted" style="margin:4px 0 8px">今 <b style="color:var(--text);font-size:15px">${s.latest==null?"-":fmt(s.latest)}</b>${esc(it.unit)} → 目標 ${fmt(it.target)}${esc(it.unit)}${s.latest!=null?` ・予定では今ごろ ${fmt(plannedAt(p,it,s.lastDate))}${esc(it.unit)}`:""}${it.lower?"（低いほど良い）":""}</div>`}
+      :`<div class="muted" style="margin:4px 0 8px">今 <b style="color:var(--text);font-size:15px">${s.latest==null?"-":fv(s.latest,it)}</b>${esc(it.unit)} → 目標 ${fv(it.target,it)}${esc(it.unit)}${s.latest!=null?` ・予定では今ごろ ${fv(plannedAt(p,it,s.lastDate),it)}${esc(it.unit)}`:""}${it.lower?"（低いほど良い）":""}</div>`}
       ${s.norm&&!it.norm?"":chart(p,it)}
       ${(it.todo||[]).filter(x=>x.trim()).length?`<div style="margin-top:10px;font-size:12px;font-weight:700">そのために今やること</div><ul class="todo">${it.todo.filter(x=>x.trim()).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}
     </div>`;}).join("")}`;
+  if($("#goRec")) $("#goRec").onclick=()=>{ S.recMonth=null; S.tab="rec"; render(); window.scrollTo(0,0); };
   if(coach) $("#ccSave").onclick=async()=>{ p.coachComment=$("#cc").value; await Store.save(p); toast("保存しました"); };
 }
 
@@ -438,16 +448,18 @@ function renderPlan(){
   $("#app").innerHTML=`
   <div class="card">
     <h2>逆算表</h2>
-    <div class="muted">各月の終わりに「ここまで来ていたい」数字。最初は期限まで均等に割ってあるので、自分のペースに合わせて書き換えよう（最後の月は最終目標）。下の小さい数字はその月の実際の記録。</div>
+    <div class="muted">各月の終わりに「ここまで来ていたい」数字。最初は期限まで均等に割ってあるので、自分のペースに合わせて書き換えよう（最後の月は最終目標）。小さい「+」は先月から伸ばす量、「実際」はその月の記録。Yo-Yoは体力測定の記録とコーチが決めたノルマが自動で入ります。</div>
   </div>
   <div class="tscroll"><table>
-    <tr><th style="text-align:left">月</th>${items.map(it=>`<th>${esc(it.name)}<div class="act">${esc(it.unit)}</div></th>`).join("")}</tr>
-    <tr><td class="m">スタート</td>${items.map(it=>`<td>${fmt(it.start)}</td>`).join("")}</tr>
+    <tr><th style="text-align:left">月</th>${items.map(it=>`<th>${esc(it.name)}<div class="act">${esc(it.unit)}${it.src?"・自動":""}</div></th>`).join("")}</tr>
+    <tr><td class="m">スタート</td>${items.map(it=>`<td>${it.src?(recs(p,it).length?fmt(it.start):"-"):fv(it.start,it)}</td>`).join("")}</tr>
     ${ms.map((m,mi)=>`<tr style="${m.key===nowKey?"background:#fff8e6":""}"><td class="m">${m.key.slice(0,4)}/${+m.key.slice(5)}${m.key===nowKey?" ◀今":""}</td>${items.map(it=>{
       const last=mi===ms.length-1; const pv=plannedAt(p,it,m.end);
       const inMonth=recs(p,it).filter(r=>r.d.slice(0,7)===m.key); const act=inMonth.length?+inMonth[inMonth.length-1].v:null;
       let cls=""; if(act!=null){ const span=(+it.target)-(+it.start); const g=span?((act-plannedAt(p,it,inMonth[inMonth.length-1].d))/span):0; cls=g< -0.05?"cell-late":"cell-ok"; }
-      return `<td>${last?`<b>${fmt(it.target)}</b>`:`<input type="number" step="any" data-it="${it.id}" data-m="${m.key}" value="${fmt(pv)}" ${S.role==="coach"?"":""}>`}${act!=null?`<div class="act ${cls}">実際 ${fmt(act)}</div>`:""}</td>`;}).join("")}</tr>`).join("")}
+      if(it.src){ const nm=it.norm||0; const c2=act==null?"":(nm?(act>=nm?"cell-ok":"cell-late"):"");
+        return `<td>${last?(nm?`<b>ノルマ ${fmt(nm)}</b>`:`<span class="act">ノルマ未設定</span>`):""}${act!=null?`<div class="act ${c2}">実際 ${fmt(act)}</div>`:""}</td>`; }
+      return `<td>${last?`<b>${fv(it.target,it)}</b>`:`<input type="number" step="any" data-it="${it.id}" data-m="${m.key}" value="${fv(pv,it)}">`}${(()=>{const g=monthGoal(p,it,mi);return `<div class="act">${sgn(g.inc,it)}</div>`})()}${act!=null?`<div class="act ${cls}">実際 ${fv(act,it)}</div>`:""}</td>`;}).join("")}</tr>`).join("")}
   </table></div>
   <button class="btn block" style="margin-top:12px" id="planSave">逆算表を保存</button>
   <button class="btn ghost block" style="margin-top:8px" id="planReset">均等割りに戻す</button>`;
@@ -458,25 +470,45 @@ function renderPlan(){
   $("#planReset").onclick=async()=>{ items.forEach(it=>it.plan={}); await Store.save(p); toast("均等割りに戻しました"); render(); };
 }
 
+/* 月ごとの到達ライン（その月の終わりにここまで）と、前の月からの伸び */
+function monthGoal(p,it,mi){
+  const ms=months(p); const m=ms[mi]; const last=mi===ms.length-1;
+  const tgt=last?+it.target:plannedAt(p,it,m.end);
+  const prev=mi===0?+it.start:plannedAt(p,it,ms[mi-1].end);
+  return {m,tgt,inc:tgt-prev};
+}
+const reached=(it,v,t)=>it.lower? v<=t : v>=t;
+const sgn=(v,it)=>{ const s=fv(Math.abs(v),it); return (v>=0?"+":"−")+s; };
+function curMonthIdx(p){ const ms=months(p), k=today().slice(0,7); let i=ms.findIndex(m=>m.key===k); if(i<0) i=k<ms[0].key?0:ms.length-1; return i; }
+function monthRec(p,it,key){ const r=recs(p,it).filter(x=>x.d.slice(0,7)===key); return r.length?+r[r.length-1].v:null; }
+
 function renderRec(){
-  const p=S.player, items=p.items||[];
-  const hist=[]; items.forEach(it=>recs(p,it).forEach(r=>hist.push({it,r})));
+  const p=S.player, items=(p.items||[]).filter(it=>!it.src), ms=months(p);
+  const mi=S.recMonth!=null&&S.recMonth<ms.length?S.recMonth:curMonthIdx(p); S.recMonth=mi; const m=ms[mi];
+  const hist=[]; (p.items||[]).forEach(it=>recs(p,it).forEach(r=>hist.push({it,r})));
   hist.sort((a,b)=>a.r.d<b.r.d?1:-1);
   $("#app").innerHTML=`
   <div class="card">
-    <h2>今日の記録</h2>
-    <label>日付</label><input type="date" id="rd" value="${today()}">
-    ${items.map(it=>{ const s=itemStatus(p,it); return `<label>${esc(it.name)}（${esc(it.unit)}）${s.latest!=null?` 前回 ${fmt(s.latest)}`:""}</label><input type="number" step="any" inputmode="decimal" data-it="${it.id}" placeholder="測った項目だけ入力">`; }).join("")}
-    <button class="btn gold block" style="margin-top:14px" id="recSave">記録する</button>
+    <h2>月の記録</h2>
+    <div class="muted">月に1回、測った数字を入れよう。その月のノルマ（逆算表の数字）に届いたかがわかります。</div>
+    <label>何月の記録？</label>
+    <select id="rm">${ms.map((x,i)=>`<option value="${i}" ${i===mi?"selected":""}>${x.key.slice(0,4)}年${+x.key.slice(5)}月${x.key===today().slice(0,7)?"（今月）":""}</option>`).join("")}</select>
+    ${items.map(it=>{ const g=monthGoal(p,it,mi); const cur=monthRec(p,it,m.key);
+      return `<label>${esc(it.name)}　<span style="color:var(--text);font-weight:700">ノルマ ${fv(g.tgt,it)}${esc(it.unit)}</span>（先月から${sgn(g.inc,it)}）</label>
+      <input type="number" step="any" inputmode="decimal" data-it="${it.id}" value="${cur==null?"":cur}" placeholder="この月の数字">`; }).join("")}
+    <button class="btn gold block" style="margin-top:14px" id="recSave">${+m.key.slice(5)}月の記録を保存</button>
   </div>
   <div class="card"><h3>これまでの記録</h3>
-    ${hist.length?hist.slice(0,40).map(h=>`<div class="row" style="padding:7px 0;border-bottom:1px solid var(--line);font-size:13px"><span class="muted" style="width:84px">${esc(h.r.d)}</span><span class="grow">${esc(h.it.name)}${h.r.src==="auto"?' <span class="muted">（体力測定ノート）</span>':""}</span><b>${fmt(h.r.v)}${esc(h.it.unit)}</b>${h.r.src==="auto"?"":`<button class="chip" style="margin:0 0 0 8px" data-del="${h.it.id}|${h.r.d}|${h.r.v}">削除</button>`}</div>`).join(""):`<div class="muted">まだ記録がありません</div>`}
+    ${hist.length?hist.slice(0,60).map(h=>`<div class="row" style="padding:7px 0;border-bottom:1px solid var(--line);font-size:13px"><span class="muted" style="width:84px">${h.r.src==="auto"?esc(h.r.d):esc(h.r.d.slice(0,4)+"年"+(+h.r.d.slice(5,7))+"月")}</span><span class="grow">${esc(h.it.name)}${h.r.src==="auto"?' <span class="muted">（体力測定ノート）</span>':""}</span><b>${fv(h.r.v,h.it)}${esc(h.it.unit)}</b>${h.r.src==="auto"?"":`<button class="chip" style="margin:0 0 0 8px" data-del="${h.it.id}|${h.r.d}|${h.r.v}">削除</button>`}</div>`).join(""):`<div class="muted">まだ記録がありません</div>`}
   </div>`;
+  $("#rm").onchange=e=>{ S.recMonth=+e.target.value; renderRec(); };
   $("#recSave").onclick=async()=>{
-    const d=$("#rd").value||today(); let n=0; p.records=p.records||{};
-    document.querySelectorAll("input[data-it]").forEach(inp=>{ if(inp.value==="") return; const id=inp.dataset.it; p.records[id]=(p.records[id]||[]).filter(r=>r.d!==d); p.records[id].push({d,v:+inp.value}); n++; });
-    if(!n){toast("数字を入力してください");return;}
-    await Store.save(p); toast(n+"件 記録しました"); S.tab="dash"; render(); window.scrollTo(0,0);
+    let n=0; p.records=p.records||{};
+    document.querySelectorAll("input[data-it]").forEach(inp=>{ const id=inp.dataset.it;
+      const keep=(p.records[id]||[]).filter(r=>r.d.slice(0,7)!==m.key);
+      if(inp.value===""){ p.records[id]=keep; return; }
+      keep.push({d:m.end,v:+inp.value}); p.records[id]=keep; n++; });
+    await Store.save(p); toast(n?`${+m.key.slice(5)}月の記録を保存しました`:"保存しました"); S.tab="dash"; render(); window.scrollTo(0,0);
   };
   document.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{ const [id,d,v]=b.dataset.del.split("|"); p.records[id]=(p.records[id]||[]).filter(r=>!(r.d===d&&String(r.v)===v)); await Store.save(p); render(); });
 }
