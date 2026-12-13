@@ -114,14 +114,15 @@ const Store = {
       const rs=yoyo.results.filter(r=>r.pid===yp.id&&r.test==="IR1").sort((a,b)=>a.date<b.date?-1:1);
       const s=today();
       const p={id,name:yp.name,number:yp.no||"",goal:"",startDate:s,deadline:addMonths(s,12),coachComment:"",records:{},needsSetup:true,
-        items:[{id:uid(),...JSON.parse(JSON.stringify(TEMPLATES[2])),start:rs.length?rs[rs.length-1].dist:1000,target:"",plan:{}}]};
+        items:[yoyoItem()]};
       try{ await this.db.collection(COLLECTION).doc(id).set(p); list.push(p); }catch(e){ console.warn(e); }
     }
   },
   async loadYoyo(){
     try{
       const [ps,rs]=await Promise.all([this.db.collection("yoyoPlayers").get(), this.db.collection("yoyoResults").get()]);
-      yoyo={players:ps.docs.map(d=>({...d.data(),id:d.id})), results:rs.docs.map(d=>d.data())};
+      const all=ps.docs.map(d=>({...d.data(),id:d.id})); const st=all.find(x=>x.id==="_settings");
+      yoyo={players:all.filter(x=>x.id!=="_settings"), results:rs.docs.map(d=>d.data()), norm:(st&&st.norm)||{}};
     }catch(e){ console.warn("体力測定ノートのデータを読めませんでした",e); }
   },
   async list(){
@@ -140,6 +141,7 @@ const Store = {
     if(this.mode==="cloud"){
       const c=JSON.parse(JSON.stringify(p));
       for(const k in (c.records||{})) c.records[k]=c.records[k].filter(r=>r.src!=="auto");   // 自動反映分は保存しない
+      (c.items||[]).forEach(it=>{ if(it.src) delete it.norm; });
       await this.db.collection(COLLECTION).doc(p.id).set(c); return; }
     const o = this.readLocal(); o[p.id] = p; this.writeLocal(o);
   },
@@ -148,15 +150,21 @@ const Store = {
     const o = this.readLocal(); delete o[id]; this.writeLocal(o);
   }
 };
-/* 体力測定ノート（同じFirebase）の Yo-Yo 結果を、連動項目に自動で反映 */
+/* 体力測定ノート（同じFirebase）の Yo-Yo 結果を、全員の Yo-Yo 項目に自動で反映。目標＝コーチが決めたノルマ */
+function yoyoItem(){ return {id:"yoyo",name:"Yo-Yoテスト",unit:"m",start:0,target:0,lower:false,src:"yoyo-IR1",todo:["週1回 インターバル走","練習後の追い込み走をサボらない"],plan:{}}; }
 let yoyo=null;
 function mergeYoyo(p){
   if(!yoyo) return p;
   const n=x=>String(x||"").replace(/[\s　]/g,"");
   const yp=yoyo.players.find(x=>x.no&&p.number&&n(x.no)===n(p.number)) || yoyo.players.find(x=>n(x.name)===n(p.name));
-  p.records=p.records||{};
-  for(const it of (p.items||[])){
+  p.records=p.records||{}; p.items=p.items||[];
+  if(!p.items.some(it=>it.src)) p.items.unshift(yoyoItem());
+  for(const it of p.items){
     if(!it.src) continue;
+    const all=yp?yoyo.results.filter(r=>r.pid===yp.id&&"yoyo-"+r.test===it.src).sort((a,b)=>a.date<b.date?-1:1):[];
+    if(all.length) it.start=all[0].dist;
+    it.norm=+(yoyo.norm||{})[it.src.replace("yoyo-","")]||0;
+    it.target=it.norm||+it.start||0;
     const base=(p.records[it.id]||[]).filter(r=>r.src!=="auto");
     if(yp){
       const best={};
@@ -183,7 +191,6 @@ function toast(m){ const t=$("#toast"); t.textContent=m; t.classList.add("on"); 
 const TEMPLATES = [
   {name:"リフティング", unit:"回", start:50, target:300, lower:false, todo:["毎日 両足で100回×3セット","インサイド・アウトサイドも混ぜる"]},
   {name:"50m走", unit:"秒", start:8.0, target:7.2, lower:true, todo:["週2回 スタートダッシュ10本","もも上げ・バウンディング"]},
-  {name:"Yo-Yoテスト", unit:"m", start:1000, target:1800, lower:false, src:"yoyo-IR1", todo:["週1回 インターバル走","練習後の追い込み走をサボらない"]},
   {name:"1対1の勝率", unit:"%", start:30, target:60, lower:false, todo:["毎練習 1対1を記録する","間合いと体の向きを意識"]},
   {name:"逆足キック", unit:"/10本", start:3, target:8, lower:false, todo:["壁当て 逆足だけで100本","10本中何本狙った所に行ったか数える"]},
   {name:"自主練回数（累計）", unit:"回", start:0, target:100, lower:false, todo:["週3回以上 自主練する"]},
@@ -216,7 +223,16 @@ function plannedAt(p,it,dateS){
 }
 function recs(p,it){ return ((p.records||{})[it.id]||[]).slice().sort((a,b)=>a.d<b.d?-1:1); }
 function itemStatus(p,it){
-  const r=recs(p,it); const span=(+it.target)-(+it.start);
+  const r=recs(p,it);
+  if(it.src){
+    const last=r.length?+r[r.length-1].v:null;
+    if(!it.norm) return {key:"none",label:"ノルマ未設定",progress:0,latest:last,lastDate:r.length?r[r.length-1].d:null,plan:null,norm:true};
+    if(last==null) return {key:"none",label:"未記録",progress:0,latest:null,plan:null,norm:true};
+    const span=it.norm-(+it.start); const prog=last>=it.norm?100:(span>0?clamp((last-(+it.start))/span*100,0,100):0);
+    return last>=it.norm?{key:"ok",label:"ノルマ達成",progress:100,latest:last,lastDate:r[r.length-1].d,norm:true}
+                        :{key:"late",label:"未達 あと"+(it.norm-last)+"m",progress:prog,latest:last,lastDate:r[r.length-1].d,norm:true};
+  }
+  const span=(+it.target)-(+it.start);
   if(!r.length) return {key:"none",label:"未記録",progress:0,latest:null,plan:plannedAt(p,it,today())};
   const last=r[r.length-1]; const plan=plannedAt(p,it,last.d);
   const progress = span===0?100:clamp(((+last.v)-(+it.start))/span*100,0,100);
@@ -313,7 +329,7 @@ async function renderCoach(){
   <div class="card">
     <div class="stat"><div><b>${rows.length}</b><small>登録選手</small></div><div><b style="color:var(--late)">${lateN}</b><small>遅れあり</small></div><div><b style="color:var(--ok)">${rows.length-lateN-unsetN}</b><small>順調</small></div><div><b style="color:var(--none)">${unsetN}</b><small>目標未設定</small></div></div>
   </div>
-  ${Store.mode==="cloud"?`<div class="card muted">📥 体力測定ノートのYo-Yoの結果は自動で反映されます（背番号か名前が同じ選手の、連動している項目）</div>`:`<details class="card"><summary style="font-weight:700;cursor:pointer">📥 体力測定ノートから取り込む</summary>
+  ${Store.mode==="cloud"?`<div class="card muted">📥 Yo-Yoは全員自動で反映。ノルマは体力測定ノートの「ランキング」で設定</div>`:`<details class="card"><summary style="font-weight:700;cursor:pointer">📥 体力測定ノートから取り込む</summary>
     <div class="muted" style="margin:8px 0">体力測定ノートの「データ」タブで「CSVをコピー」を押して、ここに貼り付ける。背番号か名前が同じ選手の「体力測定ノートと連動」している項目に、Yo-Yoの距離が記録として入る（同じ日の記録は上書き）。</div>
     <textarea id="imp" rows="5" placeholder="測定日,テスト,背番号,選手,レベル,距離m,..."></textarea>
     <button class="btn gold block" style="margin-top:8px" id="impBtn">取り込む</button>
@@ -327,7 +343,7 @@ async function renderCoach(){
         <div class="row"><b class="grow">${esc(p.name)}</b>${p.needsSetup?`<span class="badge b-none">目標未設定</span>`:o.late?`<span class="badge b-late">遅れ ${o.late}</span>`:o.none===(p.items||[]).length?`<span class="badge b-none">未記録</span>`:`<span class="badge b-ok">順調</span>`}</div>
         <div class="muted" style="margin:2px 0 6px">${esc(p.goal||"目標未設定")}</div>
         <div class="bar"><i style="width:${o.prog}%"></i></div>
-        <div class="muted" style="margin-top:3px">達成 ${Math.round(o.prog)}% ／ 期間経過 ${Math.round(o.timeP)}%${o.st.filter(s=>s.key==="late").length?` ・遅れ：${(p.items||[]).filter((it,i)=>o.st[i].key==="late").map(it=>esc(it.name)).join("、")}`:""}</div>
+        <div class="muted" style="margin-top:3px">${(()=>{const yi=(p.items||[]).find(it=>it.src);if(!yi)return"";const ys=itemStatus(p,yi);return ys.latest==null?"":`Yo-Yo <b style="color:${ys.key==="ok"?"var(--ok)":ys.key==="late"?"var(--late)":"inherit"}">${fmt(ys.latest)}m ${ys.key==="ok"?"✓":ys.key==="late"?"✕":""}</b> ／ `})()}達成 ${Math.round(o.prog)}% ／ 期間経過 ${Math.round(o.timeP)}%${o.st.filter(s=>s.key==="late").length?` ・遅れ：${(p.items||[]).filter((it,i)=>o.st[i].key==="late").map(it=>esc(it.name)).join("、")}`:""}</div>
       </div>
     </div>`).join(""):`<div class="muted">まだ選手がいません</div>`}
   </div>`;
@@ -404,8 +420,9 @@ function renderDash(){
   ${(p.items||[]).map((it,i)=>{ const s=o.st[i];
     return `<div class="card">
       <div class="row"><h3 class="grow" style="margin:0">${esc(it.name)}</h3><span class="badge b-${s.key}">${s.label}</span></div>
-      <div class="muted" style="margin:4px 0 8px">今 <b style="color:var(--text);font-size:15px">${s.latest==null?"-":fmt(s.latest)}</b>${esc(it.unit)} → 目標 ${fmt(it.target)}${esc(it.unit)}${s.latest!=null?` ・予定では今ごろ ${fmt(plannedAt(p,it,s.lastDate))}${esc(it.unit)}`:""}${it.lower?"（低いほど良い）":""}</div>
-      ${chart(p,it)}
+      ${s.norm?`<div class="muted" style="margin:4px 0 8px">今 <b style="color:${s.key==="ok"?"var(--ok)":s.key==="late"?"var(--late)":"var(--text)"};font-size:15px">${s.latest==null?"-":fmt(s.latest)}</b>m → ノルマ ${it.norm?fmt(it.norm)+"m":"（コーチが設定）"}<br>体力測定ノートの記録が自動で入ります</div>`
+      :`<div class="muted" style="margin:4px 0 8px">今 <b style="color:var(--text);font-size:15px">${s.latest==null?"-":fmt(s.latest)}</b>${esc(it.unit)} → 目標 ${fmt(it.target)}${esc(it.unit)}${s.latest!=null?` ・予定では今ごろ ${fmt(plannedAt(p,it,s.lastDate))}${esc(it.unit)}`:""}${it.lower?"（低いほど良い）":""}</div>`}
+      ${s.norm&&!it.norm?"":chart(p,it)}
       ${(it.todo||[]).filter(x=>x.trim()).length?`<div style="margin-top:10px;font-size:12px;font-weight:700">そのために今やること</div><ul class="todo">${it.todo.filter(x=>x.trim()).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}
     </div>`;}).join("")}`;
   if(coach) $("#ccSave").onclick=async()=>{ p.coachComment=$("#cc").value; await Store.save(p); toast("保存しました"); };
@@ -465,13 +482,17 @@ function applySample(p){
   p.sampleApplied=true;
   if(!p.goal) p.goal="高校で特待生をとる";
   p.items=p.items||[];
-  const yo=p.items.find(it=>it.src==="yoyo-IR1");
-  if(yo&&(yo.target===""||+yo.target===+yo.start)) yo.target=Math.round(((+yo.start||1000)+400)/40)*40;
-  [TEMPLATES[0],TEMPLATES[3],TEMPLATES[5]].forEach(t=>{ if(!p.items.some(it=>it.name===t.name)) p.items.push({id:uid(),...JSON.parse(JSON.stringify(t)),plan:{}}); });
+  [TEMPLATES[0],TEMPLATES[2],TEMPLATES[4]].forEach(t=>{ if(!p.items.some(it=>it.name===t.name)) p.items.push({id:uid(),...JSON.parse(JSON.stringify(t)),plan:{}}); });
 }
 function renderSetup(){
   const p=S.player; applySample(p);
-  const itemHTML=(it,i)=>`
+  const itemHTML=(it,i)=>it.src?`
+    <div class="card" style="background:#f7f9f7;box-shadow:none" data-idx="${i}" data-fixed="1">
+      <h3 style="margin:0">Yo-Yoテスト <span class="muted">（全員・自動）</span></h3>
+      <div class="muted" style="margin:4px 0">体力測定ノートの記録が自動で入ります。ノルマはコーチが決めます${it.norm?`（今のノルマ：${fmt(it.norm)}m）`:""}。</div>
+      <label>そのためにやること（1行に1つ）</label>
+      <textarea class="f-todo" rows="3">${esc((it.todo||[]).join("\n"))}</textarea>
+    </div>`:`
     <div class="card" style="background:#f7f9f7;box-shadow:none" data-idx="${i}">
       <div class="row"><input class="grow f-name" value="${esc(it.name)}" placeholder="項目（例：リフティング）"><button class="chip f-del" style="margin:0">削除</button></div>
       <div class="row" style="margin-top:6px">
@@ -480,13 +501,11 @@ function renderSetup(){
         <div style="width:80px"><label>単位</label><input class="f-unit" value="${esc(it.unit)}"></div>
       </div>
       <label><input type="checkbox" class="f-lower" style="width:auto" ${it.lower?"checked":""}> 数字が低いほど良い（タイムなど）</label>
-      <label>体力測定ノートと連動</label>
-      <select class="f-src">${[["","しない"],["yoyo-IR1","Yo-Yo IR1 の距離(m)を取り込む"],["yoyo-IR2","Yo-Yo IR2 の距離(m)を取り込む"]].map(o=>`<option value="${o[0]}" ${(it.src||"")===o[0]?"selected":""}>${o[1]}</option>`).join("")}</select>
       <label>そのためにやること（1行に1つ）</label>
       <textarea class="f-todo" rows="3" placeholder="例：毎日 両足で100回×3セット">${esc((it.todo||[]).join("\n"))}</textarea>
     </div>`;
   $("#app").innerHTML=`
-  ${p.needsSetup?`<div class="card" style="background:#fff8e6"><b>📝 サンプルが入っています</b><div class="muted" style="margin-top:4px">最終目標・項目・数字・やることは見本です。自分に合わせて書き換えて、いらない項目は「削除」してから保存しよう。Yo-Yoの「今の数字」は体力測定の記録です。</div></div>`:""}
+  ${p.needsSetup?`<div class="card" style="background:#fff8e6"><b>📝 サンプルが入っています</b><div class="muted" style="margin-top:4px">最終目標・項目・数字・やることは見本です。自分に合わせて書き換えて、いらない項目は「削除」してから保存しよう。Yo-Yoは全員自動で入っていて、ノルマはコーチが決めます。</div></div>`:""}
   <div class="card">
     <h2>① 最終目標を決める</h2>
     <div class="row"><div style="width:80px"><label>背番号</label><input id="s-num" inputmode="numeric" value="${esc(p.number)}"></div><div class="grow"><label>名前</label><input id="s-name" value="${esc(p.name)}" placeholder="例：春日部 太郎"></div></div>
@@ -506,8 +525,9 @@ function renderSetup(){
     p.startDate=$("#s-start").value||today(); p.deadline=$("#s-dead").value||addMonths(p.startDate,12);
     const old=p.items||[];
     p.items=[...document.querySelectorAll("#items [data-idx]")].map(el=>{ const prev=old[+el.dataset.idx]||{};
+      if(el.dataset.fixed) return {...prev, todo:el.querySelector(".f-todo").value.split("\n").map(s=>s.trim()).filter(Boolean)};
       return {...prev, id:prev.id||uid(), name:el.querySelector(".f-name").value.trim(), start:+el.querySelector(".f-start").value||0, target:+el.querySelector(".f-target").value||0,
-        unit:el.querySelector(".f-unit").value.trim(), lower:el.querySelector(".f-lower").checked, src:el.querySelector(".f-src").value, todo:el.querySelector(".f-todo").value.split("\n").map(s=>s.trim()).filter(Boolean)}; });
+        unit:el.querySelector(".f-unit").value.trim(), lower:el.querySelector(".f-lower").checked, todo:el.querySelector(".f-todo").value.split("\n").map(s=>s.trim()).filter(Boolean)}; });
   };
   document.querySelectorAll("[data-tpl]").forEach(c=>c.onclick=()=>{ collect(); const t=TEMPLATES[+c.dataset.tpl];
     p.items.push(t?{id:uid(),...JSON.parse(JSON.stringify(t)),plan:{}}:{id:uid(),name:"",unit:"",start:0,target:10,lower:false,todo:[],plan:{}}); renderSetup(); });
@@ -516,9 +536,9 @@ function renderSetup(){
     collect();
     if(!p.name){toast("名前を入力してください");return;} if(!p.goal){toast("最終目標を入力してください");return;}
     if(T(p.deadline)<=T(p.startDate)){toast("期限はスタート日より後にしてください");return;}
-    if(!p.items.length){toast("項目を1つ以上追加してください");return;}
-    if(p.items.some(it=>!it.name)){toast("項目名が空のものがあります");return;}
-    if(p.items.some(it=>(+it.target)===(+it.start))){toast("「目標の数字」を入れてください（今の数字と同じになっています）");return;}
+    if(!p.items.filter(it=>!it.src).length&&false){return;}
+    if(p.items.some(it=>!it.src&&!it.name)){toast("項目名が空のものがあります");return;}
+    if(p.items.some(it=>!it.src&&(+it.target)===(+it.start))){toast("「目標の数字」を入れてください（今の数字と同じになっています）");return;}
     delete p.isNew; delete p.needsSetup; delete p.sampleApplied; await Store.save(p); toast("保存しました"); S.tab="dash"; render(); window.scrollTo(0,0);
   };
   if($("#setDel")) $("#setDel").onclick=async()=>{ const ok=await askDelete(); if(!ok) return; await Store.remove(p.id); S.view=S.role==="coach"?"coach":"home"; render(); };
@@ -532,11 +552,11 @@ function seed(){
   const s=addMonths(today(),-5), dl=addMonths(s,12);
   const mk=(n,a)=>a.map((v,i)=>({d:addMonths(s,i+1).slice(0,8)+"10",v})).slice(0,n);
   const a={id:uid(),number:"7",name:"サンプル 太郎",goal:"高校の特待生をとる",startDate:s,deadline:dl,coachComment:"リフティングはいいペース。1対1は間合いをもっと詰めよう。",records:{},items:[
-    {id:"a1",...TEMPLATES[0],plan:{}},{id:"a2",...TEMPLATES[1],plan:{}},{id:"a3",...TEMPLATES[3],plan:{}}]};
+    {id:"a1",...TEMPLATES[0],plan:{}},{id:"a2",...TEMPLATES[1],plan:{}},{id:"a3",...TEMPLATES[2],plan:{}}]};
   a.records={a1:mk(5,[80,110,140,170,200]),a2:mk(4,[7.95,7.85,7.8,7.7]),a3:mk(5,[30,32,33,35,36])};
   const b={id:uid(),number:"10",name:"サンプル 健太",goal:"県トレセンに選ばれる",startDate:s,deadline:dl,coachComment:"",records:{},items:[
-    {id:"b1",...TEMPLATES[2],plan:{}},{id:"b2",...TEMPLATES[5],plan:{}}]};
-  b.records={b1:mk(4,[1100,1240,1360,1480]),b2:mk(5,[8,18,27,37,46])};
+    {id:"b1",...TEMPLATES[0],plan:{}},{id:"b2",...TEMPLATES[4],plan:{}}]};
+  b.records={b1:mk(4,[60,100,150,190]),b2:mk(5,[8,18,27,37,46])};
   Store.writeLocal({[a.id]:a,[b.id]:b});
 }
 

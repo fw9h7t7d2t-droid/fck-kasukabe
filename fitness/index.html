@@ -148,11 +148,18 @@ textarea{min-height:140px;font-family:inherit}
 .stats div{background:var(--bg);border-radius:12px;padding:10px;text-align:center}
 .stats b{display:block;font-size:24px}.stats span{font-size:12px;color:var(--mut)}
 .empty{color:var(--mut);text-align:center;padding:30px 10px}
+.normbox{display:flex;align-items:center;gap:8px;margin-top:10px;font-weight:700}
+.normbox input{width:7em;flex:none;text-align:right}
+.bar .tr i.ng{background:var(--red)}.bar .tr i.ok{background:light-dark(#1f9d55,#3ccf7d)}
+.bar .tr{position:relative}.bar .tr b.nl{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--gold)}
+.hit{color:light-dark(#1f9d55,#3ccf7d);font-weight:700}.miss{color:var(--red);font-weight:700}
+.stab tr.missrow td{background:light-dark(#fdecea,#3a1714)!important}
 </style>
 <section class="view" id="v-rank">
 <div class="card">
 <label for="rSess">測定回</label>
 <select id="rSess"></select>
+<div class="normbox"><span>ノルマ</span><input id="nVal" class="num" inputmode="numeric" placeholder="未設定"><span id="nUnit">m</span><button class="ghost" id="nSave" style="flex:none">設定</button></div>
 <div class="seg" id="rMode" style="margin-top:10px"><button data-m="rank" class="on">記録順</button><button data-m="sheet">番号順（測定表）</button></div>
 <div class="stats" id="rStats"></div>
 <div class="bars" id="rBars"></div>
@@ -211,15 +218,16 @@ const FULL={IR1:2400,IR2:1200};
 const vo2=(t,d)=>d?(t==='IR1'?d*0.0084+36.4:d*0.0136+45.3).toFixed(1):'–';
 const lvOf=(t,d)=>{const r=TABLE[t].find(x=>x.d===d);return r?r.lv+'.'+r.sh:'–'};
 
-const S={players:[],results:[],test:'IR1',sel:null};
+const S={players:[],results:[],test:'IR1',sel:null,norm:{}};
+const SET_ID='_settings';  // ノルマは yoyoPlayers/_settings に保存（目標逆算ノートも読む）
 let db=null,mode='wait';
 // Firebase のコレクション名（目標逆算ノートもここを読む）
 const COL={players:'yoyoPlayers',results:'yoyoResults'};
 
 // ---------- storage ----------
 const LS='yoyo-note-v1';
-const saveLocal=()=>{try{localStorage.setItem(LS,JSON.stringify({players:S.players,results:S.results}))}catch(e){}};
-const loadLocal=()=>{try{const j=JSON.parse(localStorage.getItem(LS)||'{}');S.players=j.players||[];S.results=j.results||[]}catch(e){}};
+const saveLocal=()=>{try{localStorage.setItem(LS,JSON.stringify({players:S.players,results:S.results,norm:S.norm}))}catch(e){}};
+const loadLocal=()=>{try{const j=JSON.parse(localStorage.getItem(LS)||'{}');S.players=j.players||[];S.results=j.results||[];S.norm=j.norm||{}}catch(e){}};
 async function put(col,obj){
   if(mode==='db'){await db.collection(COL[col]).doc(obj.id).set(obj)}
   else{const arr=S[col];const i=arr.findIndex(x=>x.id===obj.id);i<0?arr.push(obj):arr[i]=obj;saveLocal();render()}
@@ -441,15 +449,20 @@ function renderRank(){
   const m={};for(const r of S.results.filter(r=>r.date===d&&r.test===t))if(!m[r.pid]||r.dist>m[r.pid].dist)m[r.pid]=r;
   const rows=Object.values(m).sort((a,b)=>b.dist-a.dist);
   const max=Math.max(...rows.map(r=>r.dist),1);const avg=Math.round(rows.reduce((s,r)=>s+r.dist,0)/rows.length);
-  $('#rStats').innerHTML=`<div><b class="num">${rows.length}</b><span>人</span></div><div><b class="num">${avg.toLocaleString()}</b><span>平均 m</span></div><div><b class="num">${max.toLocaleString()}</b><span>最高 m</span></div>`;
+  const nm=+(S.norm||{})[t]||0;
+  if(document.activeElement!==$('#nVal'))$('#nVal').value=nm||'';$('#nUnit').textContent=`m（${t}）`;
+  const hitN=nm?rows.filter(r=>r.dist>=nm).length:0;
+  $('#rStats').innerHTML=nm?`<div><b class="num">${avg.toLocaleString()}</b><span>平均 m</span></div><div><b class="num hit">${hitN}</b><span>ノルマ達成</span></div><div><b class="num miss">${rows.length-hitN}</b><span>未達</span></div>`
+    :`<div><b class="num">${rows.length}</b><span>人</span></div><div><b class="num">${avg.toLocaleString()}</b><span>平均 m</span></div><div><b class="num">${max.toLocaleString()}</b><span>最高 m</span></div>`;
   if(S.rmode==='sheet'){
     const all=sortP().filter(p=>m[p.id]||S.results.some(r=>r.pid===p.id&&r.test===t));
-    $('#rBars').innerHTML=`<div style="overflow-x:auto"><table class="stab"><tr><th>番号</th><th>名前</th><th>記録</th><th>距離(m)</th><th>前回差</th></tr>${all.map(p=>{const r=m[p.id];const pv=r&&prevOf(r);const df=r&&pv?r.dist-pv.dist:null;
-      return `<tr><td class="num">${esc(p.no||'')}</td><td class="n">${esc(p.name)}</td><td class="num">${r?esc(lvOf(t,r.dist).replace('.','-')):''}</td><td class="num">${r?r.dist:''}</td><td class="num">${df==null?'':`<span class="${df>0?'up':df<0?'dn':'hint'}">${df>0?'+':''}${df}</span>`}</td></tr>`}).join('')}</table></div>`;
+    $('#rBars').innerHTML=`<div style="overflow-x:auto"><table class="stab"><tr><th>番号</th><th>名前</th><th>記録</th><th>距離(m)</th><th>前回差</th>${nm?'<th>ノルマ</th>':''}</tr>${all.map(p=>{const r=m[p.id];const pv=r&&prevOf(r);const df=r&&pv?r.dist-pv.dist:null;
+      const nc=nm&&r?(r.dist>=nm?'<td class="hit">達成</td>':`<td class="miss">あと${nm-r.dist}</td>`):(nm?'<td></td>':'');
+      return `<tr class="${nm&&r&&r.dist<nm?'missrow':''}"><td class="num">${esc(p.no||'')}</td><td class="n">${esc(p.name)}</td><td class="num">${r?esc(lvOf(t,r.dist).replace('.','-')):''}</td><td class="num">${r?r.dist:''}</td><td class="num">${df==null?'':`<span class="${df>0?'up':df<0?'dn':'hint'}">${df>0?'+':''}${df}</span>`}</td>${nc}</tr>`}).join('')}</table></div>`;
     return;
   }
-  let rank=0,prev=-1;
-  $('#rBars').innerHTML=rows.map((r,i)=>{if(r.dist!==prev){rank=i+1;prev=r.dist}return`<div class="bar"><span class="rk num ${rank<=3?'top':''}">${rank}</span><div><div class="nm"><span>${esc(pname(r.pid))}</span><span class="lv num">Lv ${lvOf(t,r.dist)} ・ VO2 ${vo2(t,r.dist)}</span></div><div class="tr"><i style="width:${r.dist/max*100}%"></i></div></div><span class="dv"><b class="num">${r.dist.toLocaleString()}</b>m<br>${delta(r)}</span></div>`}).join('');
+  let rank=0,prev=-1;const top=Math.max(max,nm);
+  $('#rBars').innerHTML=rows.map((r,i)=>{if(r.dist!==prev){rank=i+1;prev=r.dist}return`<div class="bar"><span class="rk num ${rank<=3?'top':''}">${rank}</span><div><div class="nm"><span>${esc(pname(r.pid))}</span><span class="lv num">${nm?(r.dist>=nm?'<span class="hit">達成</span>':`<span class="miss">あと${nm-r.dist}m</span>`):`Lv ${lvOf(t,r.dist)} ・ VO2 ${vo2(t,r.dist)}`}</span></div><div class="tr"><i class="${nm?(r.dist>=nm?'ok':'ng'):''}" style="width:${r.dist/top*100}%"></i>${nm?`<b class="nl" style="left:${nm/top*100}%"></b>`:''}</div></div><span class="dv"><b class="num">${r.dist.toLocaleString()}</b>m<br>${delta(r)}</span></div>`}).join('');
 }
 function renderPlayers(){
   const best=pid=>{const rs=S.results.filter(r=>r.pid===pid&&r.test==='IR1');return rs.length?Math.max(...rs.map(r=>r.dist)):null};
@@ -468,6 +481,12 @@ function renderCsv(){
   $('#csv').value=rows.map(r=>r.map(c=>/[",\n]/.test(String(c))?'"'+String(c).replace(/"/g,'""')+'"':c).join(',')).join('\n');
 }
 $('#rSess').addEventListener('change',renderRank);
+$('#nSave').addEventListener('click',async()=>{
+  const k=$('#rSess').value;const t=k?k.split('|')[1]:S.test;const v=+$('#nVal').value||0;
+  const norm={...(S.norm||{}),[t]:v||null};
+  try{ if(mode==='db') await db.collection(COL.players).doc(SET_ID).set({id:SET_ID,norm}); S.norm=norm; if(mode!=='db')saveLocal(); renderRank(); }
+  catch(e){$('#nUnit').textContent='保存できませんでした'}
+});
 $('#rMode').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.rmode=b.dataset.m;for(const x of $('#rMode').children)x.classList.toggle('on',x===b);renderRank()});
 $('#plist').addEventListener('click',e=>{const b=e.target.closest('.pitem');if(!b)return;S.sel=b.dataset.id;renderPlayers();$('#pDetail').scrollIntoView({behavior:'smooth',block:'start'})});
 $('#pDetail').addEventListener('click',async e=>{
@@ -495,7 +514,9 @@ const timer=setTimeout(goLocal,10000);
     const on=col=>db.collection(COL[col]).onSnapshot(snap=>{
       if(mode==='wait'){clearTimeout(timer);mode='db';$('#st').textContent='クラウド保存'}
       if(mode!=='db')return;
-      S[col]=snap.docs.map(d=>({...d.data(),id:d.id}));render();
+      const docs=snap.docs.map(d=>({...d.data(),id:d.id}));
+      if(col==='players'){const st=docs.find(x=>x.id===SET_ID);S.norm=(st&&st.norm)||{};S[col]=docs.filter(x=>x.id!==SET_ID)}else S[col]=docs;
+      render();
     },err=>{$('#st').textContent='読み込みエラー';console.warn(err)});
     on('players');on('results');
   }catch(e){console.warn(e);clearTimeout(timer);goLocal()}
