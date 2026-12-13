@@ -586,7 +586,7 @@ function renderSetup(){
     <button type="button" class="btn ghost block" data-tpl="-1">＋ 項目を追加</button>
   </div>
   <button class="btn gold block" id="setSave">保存する</button>
-  ${p.isNew?"":`<button class="btn danger block" style="margin-top:10px" id="setDel">この選手のデータを削除</button><div class="muted" style="margin-top:6px;text-align:center">チームから外す時は、体力測定ノートの「選手」から削除してください（こっちも一緒に消えます）。ここだけで消すと、次に開いた時また自動で登録されます。</div>`}`;
+  ${(p.isNew||S.role!=="coach")?"":`<button class="btn danger block" style="margin-top:24px;font-size:13px;padding:8px" id="setDel">この選手を消す（コーチ用）</button><div class="muted" style="margin-top:6px;text-align:center">チームから外す時は体力測定ノートの「選手」から消してください。ここはテストで作った選手などを消す時だけ。</div>`}`;
   const collect=()=>{
     p.number=$("#s-num").value.trim(); p.name=$("#s-name").value.trim(); p.goal=$("#s-goal").value.trim();
     p.startDate=$("#s-start").value||today(); p.deadline=$("#s-dead").value||addMonths(p.startDate,12);
@@ -614,7 +614,7 @@ function renderSetup(){
   };
   if($("#setDel")) $("#setDel").onclick=async()=>{ const ok=await askDelete(); if(!ok) return; await Store.remove(p.id); S.view=S.role==="coach"?"coach":"home"; render(); };
 }
-function askDelete(){ return new Promise(res=>{ const b=$("#setDel"); if(b.dataset.armed){res(true);return;} b.dataset.armed="1"; b.textContent="もう一度押すと削除します"; setTimeout(()=>{ if(b){delete b.dataset.armed; b.textContent="この選手のデータを削除";} },3000); res(false); }); }
+function askDelete(){ return new Promise(res=>{ const b=$("#setDel"); if(b.dataset.armed){res(true);return;} b.dataset.armed="1"; b.textContent="もう一度押すと削除します"; setTimeout(()=>{ if(b){delete b.dataset.armed; b.textContent="この選手を消す（コーチ用）";} },3000); res(false); }); }
 
 /* ===== お試し用サンプル ===== */
 function seed(){
