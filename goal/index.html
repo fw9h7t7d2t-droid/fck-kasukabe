@@ -68,7 +68,12 @@ td input{width:64px;padding:5px;font-size:14px;text-align:center}
 .hero .muted{color:#cfe3d8}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#1d2420;color:#fff;padding:10px 16px;border-radius:99px;font-size:13px;opacity:0;transition:.25s;pointer-events:none;z-index:20}
 .toast.on{opacity:.95}
-.chip{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:6px 10px;font-size:12px;margin:0 6px 6px 0;background:#fff;cursor:pointer}
+.chip.done{opacity:.55;background:#eef2ef}
+@keyframes fl{from{box-shadow:0 0 0 3px var(--gold)}to{box-shadow:0 0 0 3px transparent}}
+.flash{animation:fl 1.6s ease-out 2}
+input[type=date]{min-width:0;-webkit-appearance:none;appearance:none;display:block}
+.row>div{min-width:0}
+.chip{font-family:inherit;color:var(--text);display:inline-block;border:1px solid var(--line);border-radius:99px;padding:6px 10px;font-size:12px;margin:0 6px 6px 0;background:#fff;cursor:pointer}
 .mode{font-size:11px;text-align:center;color:var(--muted);margin-top:16px}
 </style>
 </head>
@@ -515,7 +520,7 @@ function renderSetup(){
   <div class="card">
     <h2>② 目標のために足りないことを書く</h2>
     <div class="muted" style="margin-bottom:8px">数字で測れるようにするのがコツ。対人なら「1対1の勝率」、続けることなら「自主練回数（累計）」のように。下から選ぶか、自分で追加。</div>
-    <div>${TEMPLATES.map((t,i)=>`<span class="chip" data-tpl="${i}">＋${esc(t.name)}</span>`).join("")}<span class="chip" data-tpl="-1">＋自由に追加</span></div>
+    <div>${TEMPLATES.map((t,i)=>{const has=(p.items||[]).some(it=>it.name===t.name);return `<button type="button" class="chip${has?" done":""}" data-tpl="${i}" ${has?"disabled":""}>${has?"✓":"＋"}${esc(t.name)}</button>`}).join("")}<button type="button" class="chip" data-tpl="-1">＋自由に追加</button></div>
     <div id="items">${(p.items||[]).map(itemHTML).join("")}</div>
   </div>
   <button class="btn gold block" id="setSave">保存する</button>
@@ -530,7 +535,10 @@ function renderSetup(){
         unit:el.querySelector(".f-unit").value.trim(), lower:el.querySelector(".f-lower").checked, todo:el.querySelector(".f-todo").value.split("\n").map(s=>s.trim()).filter(Boolean)}; });
   };
   document.querySelectorAll("[data-tpl]").forEach(c=>c.onclick=()=>{ collect(); const t=TEMPLATES[+c.dataset.tpl];
-    p.items.push(t?{id:uid(),...JSON.parse(JSON.stringify(t)),plan:{}}:{id:uid(),name:"",unit:"",start:0,target:10,lower:false,todo:[],plan:{}}); renderSetup(); });
+    p.items.push(t?{id:uid(),...JSON.parse(JSON.stringify(t)),plan:{}}:{id:uid(),name:"",unit:"",start:0,target:10,lower:false,todo:[],plan:{}}); renderSetup();
+    const cards=document.querySelectorAll("#items [data-idx]"); const last=cards[cards.length-1];
+    if(last){ last.classList.add("flash"); last.scrollIntoView({behavior:"smooth",block:"center"}); if(!t) setTimeout(()=>last.querySelector(".f-name")?.focus(),400); }
+    toast((t?t.name:"新しい項目")+"を追加しました"); });
   document.querySelectorAll(".f-del").forEach(b=>b.onclick=()=>{ collect(); const i=+b.closest("[data-idx]").dataset.idx; p.items.splice(i,1); renderSetup(); });
   $("#setSave").onclick=async()=>{
     collect();
