@@ -73,6 +73,28 @@ textarea{min-height:140px;font-family:inherit}
 </style>
 <main class="wrap">
 <section class="view on" id="v-input">
+<style>
+.otab,.stab{border-collapse:collapse;width:100%;font-size:14px}
+.otab th,.otab td,.stab th,.stab td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:center;white-space:nowrap}
+.otab th,.stab th{background:var(--g);color:#fff;font-weight:700;font-size:13px}
+.otab input{min-height:38px;padding:4px 6px;text-align:center}
+.otab .nm input{text-align:left;width:100%;min-width:6.5em}
+.otab td.nm{text-align:left;white-space:normal}.otab td.nm .tag{margin:3px 0 0}
+.otab{font-size:13px}.otab th,.otab td{padding:5px 2px}
+.otab tr.warn td{background:light-dark(#fff5e0,#3a2e10)}
+.stab td.n{text-align:left}
+.stab tr:nth-child(odd) td{background:light-dark(#eef3f8,#16301f)}
+.tag{display:inline-block;font-size:11px;font-weight:700;border-radius:99px;padding:1px 6px;margin-left:4px}
+.tag.new{background:var(--gold);color:#1b1503}.tag.w{background:var(--red);color:#fff}
+.filebtn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;border-radius:12px;background:var(--gold);color:#1b1503;font-weight:900;font-size:17px;cursor:pointer;margin:0}
+</style>
+<div class="card" style="margin-bottom:14px">
+<h2 style="margin:0 0 4px;font-size:19px">📄 測定表を読み込む</h2>
+<p class="hint" style="margin:0 0 12px">いつものYo-Yoテストの表（PDF・写真・スクショ）を選ぶと、番号・名前・記録を読み取って表にします。内容を確認してから保存。</p>
+<label class="filebtn">ファイルを選ぶ<input type="file" id="ocrFile" accept="application/pdf,image/*" style="display:none"></label>
+<div class="msg" id="ocrMsg" role="status"></div>
+<div id="ocrBox"></div>
+</div>
 <div class="grid2">
 <div class="card">
 <div class="row">
@@ -101,8 +123,8 @@ textarea{min-height:140px;font-family:inherit}
 </div>
 <details class="card" style="margin-top:14px">
 <summary>まとめて貼り付けて登録</summary>
-<p class="hint">1行に1人。「名前 レベル.シャトル」の形で。距離（m）だけでもOK。上の測定日・テストで登録されます。</p>
-<textarea id="bulk" placeholder="田中 16.4&#10;佐藤 15-8&#10;鈴木 1320m"></textarea>
+<p class="hint">1行に1人。エクセルの表（番号・名前・記録・距離）をそのままコピーして貼り付けてOK。「名前 17-2」「名前 1480m」の形でも読めます。番号は背番号として登録。記録が空の人は飛ばします。上の測定日・テストで登録されます。</p>
+<textarea id="bulk" placeholder="1	馬場　凪叶	17-2	1480&#10;2	黒田　翔空	18-5	1920&#10;田中 1320m"></textarea>
 <button class="pri" id="bulkSave">まとめて保存</button>
 <div class="msg" id="bulkMsg" role="status"></div>
 </details>
@@ -131,6 +153,7 @@ textarea{min-height:140px;font-family:inherit}
 <div class="card">
 <label for="rSess">測定回</label>
 <select id="rSess"></select>
+<div class="seg" id="rMode" style="margin-top:10px"><button data-m="rank" class="on">記録順</button><button data-m="sheet">番号順（測定表）</button></div>
 <div class="stats" id="rStats"></div>
 <div class="bars" id="rBars"></div>
 </div>
@@ -232,8 +255,9 @@ $('#fTest').addEventListener('click',e=>{const b=e.target.closest('button');if(!
 $('#fLv').addEventListener('change',fillSh);$('#fSh').addEventListener('change',updBig);
 $('#fPlayer').addEventListener('change',()=>{$('#fNew').style.display=$('#fPlayer').value==='__new'?'block':'none'});
 
+const nrm=s=>String(s||'').replace(/[\s　]/g,'');
 async function ensurePlayer(name,no){
-  name=name.trim();let p=S.players.find(x=>x.name===name);
+  name=name.trim();let p=(no&&S.players.find(x=>String(x.no).trim()===String(no).trim()))||S.players.find(x=>nrm(x.name)===nrm(name));
   if(!p){p={id:uid(),name,no:no||''};await put('players',p);if(mode==='db')S.players.push(p)}
   else if(no&&!p.no){p={...p,no};await put('players',p);if(mode==='db'){const i=S.players.findIndex(x=>x.id===p.id);S.players[i]=p}}
   return p;
@@ -251,18 +275,23 @@ $('#save').addEventListener('click',async()=>{
   }catch(e){m.textContent='保存できませんでした：'+e.message}
 });
 
+// 1行を読む。「番号 名前 17-2 1480」（エクセルの表をそのまま）、「名前 16.4」「名前 1320m」に対応
 function parseLine(line,t){
-  const mm=line.trim().match(/^(.+?)[\s　,、:：]+(\d+)\s*(?:[.\-ー－]\s*(\d+)|(m|ｍ))?\s*$/i);
-  if(!mm)return null;
-  const name=mm[1].replace(/^\d+[\s　.]*/,'').trim()||mm[1].trim();
-  if(mm[3]){const r=TABLE[t].find(x=>x.lv===+mm[2]&&x.sh===+mm[3]);return r?{name,d:r.d}:null}
-  const d=+mm[2];if(d%40===0&&d>0)return{name,d};return null;
+  let s=line.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)).replace(/[\t,、]+/g,' ').trim();
+  let no='';const mNo=s.match(/^(\d{1,3})[\s　]+(?=\D)/);if(mNo){no=mNo[1];s=s.slice(mNo[0].length)}
+  const mRec=s.match(/[\s　](\d{1,2})\s*[.\-ー－−‐]\s*(\d{1,2})(?:[\s　]+\d+\s*m?)?\s*$/i);
+  if(mRec){const name=s.slice(0,mRec.index).trim().replace(/[\s　]+/g,' ');const r=TABLE[t].find(x=>x.lv===+mRec[1]&&x.sh===+mRec[2]);return r&&name?{name,no,d:r.d}:null}
+  const mD=s.match(/[\s　](\d{2,4})\s*(m|ｍ)?\s*$/i);
+  if(mD){const name=s.slice(0,mD.index).trim().replace(/[\s　]+/g,' ');const d=+mD[1];return name&&d%40===0&&d>0?{name,no,d}:null}
+  return null;
 }
 $('#bulkSave').addEventListener('click',async()=>{
   const lines=$('#bulk').value.split(/\n/).filter(x=>x.trim());const bad=[];let ok=0;
   for(const ln of lines){
     const r=parseLine(ln,S.test);if(!r){bad.push(ln);continue}
-    try{const p=await ensurePlayer(r.name);await put('results',{id:uid(),pid:p.id,date:$('#fDate').value||today(),test:S.test,dist:r.d,note:'',at:Date.now()});ok++}catch(e){bad.push(ln)}
+    try{const p=await ensurePlayer(r.name,r.no);const date=$('#fDate').value||today();
+      if(S.results.some(x=>x.pid===p.id&&x.date===date&&x.test===S.test&&x.dist===r.d)){ok++;continue}
+      const rec={id:uid(),pid:p.id,date,test:S.test,dist:r.d,note:'',at:Date.now()};await put('results',rec);if(mode==='db')S.results.push(rec);ok++}catch(e){bad.push(ln)}
   }
   $('#bulk').value=bad.join('\n');
   $('#bulkMsg').textContent=`${ok}件保存`+(bad.length?`／読めなかった行が${bad.length}件残っています`:'');
@@ -299,6 +328,95 @@ $('#impSave').addEventListener('click',async()=>{
   if(ok)$('#impCsv').value='';
 });
 
+// ---------- 測定表の読み取り（OCR） ----------
+const loadJS=src=>new Promise((ok,ng)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>ng(new Error('読み込み失敗: '+src));document.head.appendChild(s)});
+const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+async function fileToCanvas(file){
+  if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
+    if(!window.pdfjsLib)await loadJS(PDFJS+'pdf.min.js');
+    pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.js';
+    const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
+    const page=await pdf.getPage(1);const vp=page.getViewport({scale:3});
+    const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+    const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+    await page.render({canvasContext:g,viewport:vp}).promise;return c;
+  }
+  const img=await createImageBitmap(file);const k=Math.max(1,2200/img.width);
+  const c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);return c;
+}
+let ocrWorker=null,ocrProg=()=>{};
+async function runOCR(canvas){
+  if(!window.Tesseract)await loadJS('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+  if(!ocrWorker){ocrWorker=await Tesseract.createWorker('jpn',1,{logger:m=>ocrProg(m)});await ocrWorker.setParameters({tessedit_pageseg_mode:'6'})}
+  return (await ocrWorker.recognize(canvas)).data.text;
+}
+const half=s=>String(s).replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248));
+function distOf(t,rec){const m=half(rec||'').match(/(\d{1,2})\s*[-ー－−‐~～—.]\s*(\d{1,2})/);if(!m)return 0;const r=TABLE[t].find(x=>x.lv===+m[1]&&x.sh===+m[2]);return r?r.d:0}
+function recOf(t,d){const r=TABLE[t].find(x=>x.d===d);return r?r.lv+'-'+r.sh:''}
+function parseSheet(text,t){
+  const rows=[];
+  for(let line of text.split(/\n/)){
+    line=half(line).replace(/[|｜「」『』\[\]()（）:;]/g,' ').replace(/\s+/g,' ').trim();
+    const m=line.match(/^(\d{1,3})\s+(.*)$/);if(!m)continue;
+    const no=m[1],rest=m[2];
+    const rec=rest.match(/(\d{1,2})\s*[-ー－−‐~～—]\s*(\d{1,2})(?:\s+(\d{3,4}))?/);
+    const name=(rec?rest.slice(0,rec.index):rest.replace(/[\d]+\s*m?/g,'')).replace(/[^\p{L}\s]/gu,'').replace(/\s+/g,' ').trim();
+    if(!rec&&!/[^\x00-\x7F]/.test(name))continue;
+    let recS=rec?rec[1]+'-'+rec[2]:'',dRead=rec&&rec[3]?+rec[3]:null,warn='';
+    if(!rec){const d=rest.match(/(\d{3,4})\s*m?\s*$/);if(d)dRead=+d[1]}
+    const dCalc=distOf(t,recS);
+    if(!dCalc&&dRead&&recOf(t,dRead))recS=recOf(t,dRead);
+    else if(dCalc&&dRead&&dCalc!==dRead)warn='記録と距離が合いません';
+    rows.push({no,name,rec:recS,warn});
+  }
+  return rows;
+}
+function renderOcr(rows){
+  const t=S.test;
+  $('#ocrBox').innerHTML=`<div class="row" style="margin-top:6px"><div><label for="oDate">測定日</label><input type="date" id="oDate" value="${esc($('#fDate').value||today())}"></div><div><label for="oTest">テスト</label><select id="oTest"><option ${t==='IR1'?'selected':''}>IR1</option><option ${t==='IR2'?'selected':''}>IR2</option></select></div></div>
+  <div style="overflow-x:auto;margin-top:12px"><table class="otab"><tr><th>保存</th><th>番号</th><th>名前</th><th>記録</th><th>距離</th></tr>
+  ${rows.map(r=>{const known=S.players.find(x=>String(x.no).trim()===r.no);const name=known?known.name:r.name;
+    return `<tr class="${r.warn?'warn':''}"><td><input type="checkbox" class="oChk" ${r.rec?'checked':''} style="width:22px;min-height:22px"></td>
+    <td><input class="oNo num" value="${esc(r.no)}" inputmode="numeric" style="width:2.8em"></td>
+    <td class="nm"><input class="oName" value="${esc(name)}">${known?'':'<span class="tag new">新規</span>'}${r.warn?`<span class="tag w">${esc(r.warn)}</span>`:''}</td>
+    <td><input class="oRec num" value="${esc(r.rec)}" placeholder="欠席" style="width:3.8em"></td>
+    <td class="num oDist"></td></tr>`}).join('')}</table></div>
+  <p class="hint">「新規」は初めての選手なので、名前の漢字を確認してください（2回目からは番号で自動的に名前が入ります）。記録が空の行は保存しません。</p>
+  <button class="pri" id="oSave">この内容で保存</button>`;
+  const upd=()=>{const tt=$('#oTest').value;for(const tr of $('#ocrBox').querySelectorAll('tr')){const rec=tr.querySelector('.oRec');if(!rec)continue;const d=distOf(tt,rec.value);tr.querySelector('.oDist').textContent=d?d+'m':(rec.value.trim()?'？':'')}};
+  $('#ocrBox').addEventListener('input',upd);$('#oTest').addEventListener('change',upd);upd();
+  $('#oSave').addEventListener('click',saveOcr);
+}
+async function saveOcr(){
+  const date=$('#oDate').value||today(),tt=$('#oTest').value;let ok=0;const bad=[];
+  $('#oSave').disabled=true;$('#ocrMsg').textContent='保存中…';
+  for(const tr of $('#ocrBox').querySelectorAll('tr')){
+    const chk=tr.querySelector('.oChk');if(!chk||!chk.checked)continue;
+    const no=tr.querySelector('.oNo').value.trim(),name=tr.querySelector('.oName').value.trim(),d=distOf(tt,tr.querySelector('.oRec').value);
+    if(!name||!d){bad.push(no+' '+name);continue}
+    try{const p=await ensurePlayer(name,no);
+      if(S.results.some(x=>x.pid===p.id&&x.date===date&&x.test===tt&&x.dist===d)){ok++;continue}
+      const rec={id:uid(),pid:p.id,date,test:tt,dist:d,note:'',at:Date.now()};await put('results',rec);if(mode==='db')S.results.push(rec);ok++;
+    }catch(e){bad.push(no+' '+name)}
+  }
+  $('#ocrBox').innerHTML='';$('#ocrFile').value='';
+  $('#ocrMsg').textContent=`${ok}人分を保存しました`+(bad.length?`\n保存できなかった行：${bad.join('、')}`:'');
+  render();S.rmode='sheet';for(const x of $('#rMode').children)x.classList.toggle('on',x.dataset.m==='sheet');
+  $('#rSess').value=date+'|'+tt;renderRank();
+  document.querySelector('nav button[data-v=rank]').click();window.scrollTo(0,0);
+}
+$('#ocrFile').addEventListener('change',async e=>{
+  const f=e.target.files[0];if(!f)return;const m=$('#ocrMsg');$('#ocrBox').innerHTML='';
+  try{
+    m.textContent='ファイルを開いています…';const c=await fileToCanvas(f);
+    ocrProg=x=>{m.textContent=(x.status==='recognizing text'?'読み取り中… ':'準備中（初回は少し時間がかかります）… ')+(x.progress?Math.round(x.progress*100)+'%':'')};
+    const rows=parseSheet(await runOCR(c),S.test);
+    if(!rows.length){m.textContent='表を読み取れませんでした。明るくはっきり写った画像かPDFで試してください。';return}
+    m.textContent=`${rows.length}行を読み取りました。確認して保存してください。`;renderOcr(rows);
+  }catch(err){m.textContent='読み取りに失敗しました：'+err.message}
+});
+
 // ---------- render ----------
 const pname=id=>(S.players.find(p=>p.id===id)||{name:'(削除済み)'}).name;
 const sortP=()=>[...S.players].sort((a,b)=>(+a.no||999)-(+b.no||999)||a.name.localeCompare(b.name,'ja'));
@@ -324,6 +442,12 @@ function renderRank(){
   const rows=Object.values(m).sort((a,b)=>b.dist-a.dist);
   const max=Math.max(...rows.map(r=>r.dist),1);const avg=Math.round(rows.reduce((s,r)=>s+r.dist,0)/rows.length);
   $('#rStats').innerHTML=`<div><b class="num">${rows.length}</b><span>人</span></div><div><b class="num">${avg.toLocaleString()}</b><span>平均 m</span></div><div><b class="num">${max.toLocaleString()}</b><span>最高 m</span></div>`;
+  if(S.rmode==='sheet'){
+    const all=sortP().filter(p=>m[p.id]||S.results.some(r=>r.pid===p.id&&r.test===t));
+    $('#rBars').innerHTML=`<div style="overflow-x:auto"><table class="stab"><tr><th>番号</th><th>名前</th><th>記録</th><th>距離(m)</th><th>前回差</th></tr>${all.map(p=>{const r=m[p.id];const pv=r&&prevOf(r);const df=r&&pv?r.dist-pv.dist:null;
+      return `<tr><td class="num">${esc(p.no||'')}</td><td class="n">${esc(p.name)}</td><td class="num">${r?esc(lvOf(t,r.dist).replace('.','-')):''}</td><td class="num">${r?r.dist:''}</td><td class="num">${df==null?'':`<span class="${df>0?'up':df<0?'dn':'hint'}">${df>0?'+':''}${df}</span>`}</td></tr>`}).join('')}</table></div>`;
+    return;
+  }
   let rank=0,prev=-1;
   $('#rBars').innerHTML=rows.map((r,i)=>{if(r.dist!==prev){rank=i+1;prev=r.dist}return`<div class="bar"><span class="rk num ${rank<=3?'top':''}">${rank}</span><div><div class="nm"><span>${esc(pname(r.pid))}</span><span class="lv num">Lv ${lvOf(t,r.dist)} ・ VO2 ${vo2(t,r.dist)}</span></div><div class="tr"><i style="width:${r.dist/max*100}%"></i></div></div><span class="dv"><b class="num">${r.dist.toLocaleString()}</b>m<br>${delta(r)}</span></div>`}).join('');
 }
@@ -344,6 +468,7 @@ function renderCsv(){
   $('#csv').value=rows.map(r=>r.map(c=>/[",\n]/.test(String(c))?'"'+String(c).replace(/"/g,'""')+'"':c).join(',')).join('\n');
 }
 $('#rSess').addEventListener('change',renderRank);
+$('#rMode').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.rmode=b.dataset.m;for(const x of $('#rMode').children)x.classList.toggle('on',x===b);renderRank()});
 $('#plist').addEventListener('click',e=>{const b=e.target.closest('.pitem');if(!b)return;S.sel=b.dataset.id;renderPlayers();$('#pDetail').scrollIntoView({behavior:'smooth',block:'start'})});
 $('#pDetail').addEventListener('click',async e=>{
   if(e.target.id==='pClose'){S.sel=null;renderPlayers()}
