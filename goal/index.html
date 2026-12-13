@@ -295,6 +295,7 @@ async function render(){
   if(v==="home") return renderHome();
   if(v==="coach") return renderCoach();
   if(v==="player") return renderPlayer();
+  if(v==="pin") return renderPin();
 }
 
 /* ----- ホーム ----- */
@@ -316,9 +317,32 @@ async function renderHome(){
     <div class="row"><input id="pin" type="password" inputmode="numeric" placeholder="暗証番号"><button class="btn" id="coachIn" style="flex:none;white-space:nowrap">入る</button></div>
   </div>
   <div class="mode">${Store.mode==="cloud"?"☁ クラウド保存（全員で共有）":"📱 この端末だけに保存（お試しモード）"}</div>`;
-  document.querySelectorAll(".list-item").forEach(el=>el.onclick=async()=>{ S.player=await Store.get(el.dataset.id); S.role="player"; S.view="player"; S.tab=S.player&&S.player.needsSetup?"setup":"dash"; render(); });
+  document.querySelectorAll(".list-item").forEach(el=>el.onclick=async()=>{ const pl=await Store.get(el.dataset.id); if(!pl) return;
+    if(pl.pin && !isUnlocked(pl.id)){ S.pending=pl; S.view="pin"; render(); return; }
+    openAsPlayer(pl); });
   $("#newP").onclick=()=>{ S.player=newPlayer(); S.role="player"; S.view="player"; S.tab="setup"; render(); };
   $("#coachIn").onclick=()=>{ if($("#pin").value===COACH_PIN){ S.role="coach"; S.view="coach"; render(); } else toast("暗証番号が違います"); };
+}
+/* ===== 暗証番号 ===== */
+const UL_KEY="fck-goal-unlocked"; let ulMem=[];
+function unlockedList(){ try{ return JSON.parse(localStorage.getItem(UL_KEY))||[]; }catch(e){ return ulMem; } }
+function isUnlocked(id){ return unlockedList().includes(id); }
+function rememberUnlock(id){ const l=unlockedList(); if(!l.includes(id)) l.push(id); ulMem=l; try{ localStorage.setItem(UL_KEY,JSON.stringify(l)); }catch(e){} }
+function openAsPlayer(pl){ S.player=pl; S.role="player"; S.view="player"; S.tab=(pl.needsSetup||!pl.pin)?"setup":"dash"; render(); window.scrollTo(0,0); }
+function renderPin(){
+  const pl=S.pending;
+  $("#title").innerHTML=`${esc(pl.name)}<span class="sub">FC KASUKABE</span>`;
+  $("#hbtn").innerHTML=`<button id="out">戻る</button>`; $("#out").onclick=()=>{ S.view="home"; render(); };
+  $("#app").innerHTML=`<div class="card" style="text-align:center;padding:28px 16px">
+    <div class="num" style="margin:0 auto 10px;width:48px;height:48px;font-size:16px">${esc(pl.number||"-")}</div>
+    <h2 style="margin:0 0 4px">${esc(pl.name)}</h2>
+    <div class="muted" style="margin-bottom:14px">暗証番号（4桁）を入れてください</div>
+    <input id="pinIn" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" style="text-align:center;font-size:26px;letter-spacing:.5em;max-width:200px;margin:0 auto;display:block">
+    <button class="btn block" style="margin-top:14px" id="pinGo">開く</button>
+    <div class="muted" style="margin-top:12px">忘れたらコーチに聞いてね</div></div>`;
+  const go=()=>{ if($("#pinIn").value===String(pl.pin)){ rememberUnlock(pl.id); openAsPlayer(pl); } else { toast("暗証番号が違います"); $("#pinIn").value=""; } };
+  $("#pinGo").onclick=go; $("#pinIn").oninput=()=>{ if($("#pinIn").value.length===4) go(); }; $("#pinIn").onkeyup=e=>{ if(e.key==="Enter") go(); };
+  setTimeout(()=>$("#pinIn").focus(),100);
 }
 function newPlayer(){
   const s=today();
@@ -342,6 +366,10 @@ async function renderCoach(){
     <button class="btn gold block" style="margin-top:8px" id="impBtn">取り込む</button>
     <div id="impMsg" class="muted" style="margin-top:8px;white-space:pre-wrap"></div>
   </details>`}
+  <details class="card"><summary style="font-weight:700;cursor:pointer">🔑 暗証番号一覧（設定済み ${list.filter(p=>p.pin).length}／${list.length}人）</summary>
+    <table style="margin-top:10px;font-size:14px"><tr><th>番号</th><th style="text-align:left">名前</th><th>暗証番号</th></tr>
+    ${list.slice().sort((a,b)=>(+a.number||999)-(+b.number||999)).map(p=>`<tr><td>${esc(p.number||"-")}</td><td style="text-align:left">${esc(p.name)}</td><td>${p.pin?`<b style="letter-spacing:.15em">${esc(p.pin)}</b>`:'<span class="muted">未設定</span>'}</td></tr>`).join("")}</table>
+  </details>
   <div class="card"><h2>遅れている選手から順に表示</h2>
   ${rows.length?rows.map(({p,o})=>`
     <div class="list-item" data-id="${esc(p.id)}">
@@ -401,7 +429,7 @@ function renderPlayer(){
   const tabs=[["dash","📈","進み具合"],["plan","🗓","逆算表"],["rec","✏️","月の記録"],["setup","🎯","目標設定"]];
   $("#tabs").style.display="flex";
   $("#tabs").innerHTML=tabs.map(t=>`<button class="${S.tab===t[0]?"on":""}" data-t="${t[0]}"><b>${t[1]}</b>${t[2]}</button>`).join("");
-  document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{ if((p.isNew||p.needsSetup)&&b.dataset.t!=="setup"){toast("先に目標を設定して保存しよう");return;} S.tab=b.dataset.t; render(); window.scrollTo(0,0); });
+  document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{ if((p.isNew||p.needsSetup||(!p.pin&&S.role==="player"))&&b.dataset.t!=="setup"){toast("先に目標を設定して保存しよう");return;} S.tab=b.dataset.t; render(); window.scrollTo(0,0); });
   ({dash:renderDash,plan:renderPlan,rec:renderRec,setup:renderSetup})[S.tab]();
 }
 
@@ -427,6 +455,7 @@ function renderDash(){
     <div style="margin-top:10px;font-size:14px;font-weight:700;color:${diff< -5?"var(--late)":"var(--ok)"}">${diff< -5?"⚠ 時間の進みに対して達成度が遅れています":"✔ 時間の進みに対してペースは守れています"}</div>
     <div class="stat"><div><b style="color:var(--ok)">${o.ok}</b><small>順調・先行</small></div><div><b style="color:var(--late)">${o.late}</b><small>遅れ</small></div><div><b style="color:var(--none)">${o.none}</b><small>未記録</small></div></div>
   </div>
+  ${coach?`<div class="card muted">🔑 この選手の暗証番号：<b style="color:var(--text);letter-spacing:.15em">${p.pin?esc(p.pin):"まだ決めていません"}</b></div>`:""}
   ${p.coachComment||coach?`<div class="card"><h3>コーチから</h3>
     ${coach?`<textarea id="cc" rows="3" placeholder="この選手へのコメント">${esc(p.coachComment)}</textarea><button class="btn block" style="margin-top:8px" id="ccSave">コメントを保存</button>`:`<div class="comment">${esc(p.coachComment)}</div>`}
   </div>`:""}
@@ -545,6 +574,8 @@ function renderSetup(){
   <div class="card">
     <h2>① 最終目標を決める</h2>
     <div class="row"><div style="width:80px"><label>背番号</label><input id="s-num" inputmode="numeric" value="${esc(p.number)}"></div><div class="grow"><label>名前</label><input id="s-name" value="${esc(p.name)}" placeholder="例：春日部 太郎"></div></div>
+    <label>暗証番号（4桁の数字）　<span style="font-weight:400">自分のページを開く時に使う。ほかの人に教えないでね</span></label>
+    <input id="s-pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" value="${esc(p.pin||"")}" placeholder="例：0721" style="max-width:160px;letter-spacing:.2em">
     <label>最終目標</label><input id="s-goal" value="${esc(p.goal)}" placeholder="例：高校の特待生をとる">
     <div class="row"><div class="grow"><label>スタート日</label><input type="date" id="s-start" value="${esc(p.startDate)}"></div><div class="grow"><label>期限</label><input type="date" id="s-dead" value="${esc(p.deadline)}"></div></div>
   </div>
@@ -573,12 +604,13 @@ function renderSetup(){
   document.querySelectorAll(".f-del").forEach(b=>b.onclick=()=>{ collect(); const i=+b.closest("[data-idx]").dataset.idx; p.items.splice(i,1); renderSetup(); });
   $("#setSave").onclick=async()=>{
     collect();
+    const pin=($("#s-pin").value||"").trim(); if(!/^\d{4}$/.test(pin)){toast("暗証番号を4桁の数字で入れてください");return;} p.pin=pin;
     if(!p.name){toast("名前を入力してください");return;} if(!p.goal){toast("最終目標を入力してください");return;}
     if(T(p.deadline)<=T(p.startDate)){toast("期限はスタート日より後にしてください");return;}
     if(!p.items.filter(it=>!it.src).length&&false){return;}
     if(p.items.some(it=>!it.src&&!it.name)){toast("項目名が空のものがあります");return;}
     if(p.items.some(it=>!it.src&&(+it.target)===(+it.start))){toast("「目標の数字」を入れてください（今の数字と同じになっています）");return;}
-    delete p.isNew; delete p.needsSetup; delete p.sampleApplied; await Store.save(p); toast("保存しました"); S.tab="dash"; render(); window.scrollTo(0,0);
+    delete p.isNew; delete p.needsSetup; delete p.sampleApplied; await Store.save(p); if(S.role==="player") rememberUnlock(p.id); toast("保存しました"); S.tab="dash"; render(); window.scrollTo(0,0);
   };
   if($("#setDel")) $("#setDel").onclick=async()=>{ const ok=await askDelete(); if(!ok) return; await Store.remove(p.id); S.view=S.role==="coach"?"coach":"home"; render(); };
 }
