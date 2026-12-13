@@ -492,7 +492,10 @@ $('#plist').addEventListener('click',e=>{const b=e.target.closest('.pitem');if(!
 $('#pDetail').addEventListener('click',async e=>{
   if(e.target.id==='pClose'){S.sel=null;renderPlayers()}
   const rid=e.target.dataset.rid;if(rid){if(e.target.dataset.ok){await del('results',rid)}else{e.target.dataset.ok=1;e.target.textContent='本当に削除'}}
-  if(e.target.id==='pDel'){if(e.target.dataset.ok){const id=S.sel;for(const r of S.results.filter(r=>r.pid===id))await del('results',r.id);await del('players',id);S.sel=null}else{e.target.dataset.ok=1;e.target.textContent='記録ごと削除します。もう一度押してください'}}
+  if(e.target.id==='pDel'){if(e.target.dataset.ok){const id=S.sel;
+    // 目標逆算ノートの同じ選手も一緒に消す（背番号か名前が同じ人）
+    if(mode==='db'){try{const pl=S.players.find(x=>x.id===id)||{};const gs=await db.collection('goalPlayers').get();
+      for(const d of gs.docs){const g=d.data();if(d.id==='yy_'+id||(pl.no&&g.number&&nrm(g.number)===nrm(pl.no))||nrm(g.name)===nrm(pl.name))await db.collection('goalPlayers').doc(d.id).delete()}}catch(err){console.warn(err)}}for(const r of S.results.filter(r=>r.pid===id))await del('results',r.id);await del('players',id);S.sel=null}else{e.target.dataset.ok=1;e.target.textContent='目標逆算ノートの分も含めて削除します。もう一度押してください'}}
 });
 $('#pAdd').addEventListener('click',async()=>{const n=$('#pName').value.trim();if(!n)return;const ex=S.players.find(p=>p.name===n);await put('players',{id:ex?ex.id:uid(),name:n,no:$('#pNo').value.trim()});$('#pName').value='';$('#pNo').value=''});
 $('#copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('#csv').value);$('#copyMsg').textContent='コピーしました'}catch(e){$('#csv').select();$('#copyMsg').textContent='下の欄を長押ししてコピーしてください'}});

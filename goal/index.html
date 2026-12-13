@@ -519,7 +519,7 @@ function renderSetup(){
     <div id="items">${(p.items||[]).map(itemHTML).join("")}</div>
   </div>
   <button class="btn gold block" id="setSave">保存する</button>
-  ${p.isNew?"":`<button class="btn danger block" style="margin-top:10px" id="setDel">この選手のデータを削除</button>`}`;
+  ${p.isNew?"":`<button class="btn danger block" style="margin-top:10px" id="setDel">この選手のデータを削除</button><div class="muted" style="margin-top:6px;text-align:center">チームから外す時は、体力測定ノートの「選手」から削除してください（こっちも一緒に消えます）。ここだけで消すと、次に開いた時また自動で登録されます。</div>`}`;
   const collect=()=>{
     p.number=$("#s-num").value.trim(); p.name=$("#s-name").value.trim(); p.goal=$("#s-goal").value.trim();
     p.startDate=$("#s-start").value||today(); p.deadline=$("#s-dead").value||addMonths(p.startDate,12);
