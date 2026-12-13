@@ -246,7 +246,7 @@ function itemStatus(p,it){
   const gap = span===0?0:((+last.v)-plan)/span;  // 目標方向に＋なら先行
   let key="ok",label="順調";
   if(progress>=100){key="ahead";label="達成！";}
-  else if(gap< -0.05){key="late";label="遅れ";}
+  else if(!(it.lower? (+last.v)<=plan+1e-9 : (+last.v)>=plan-1e-9)){key="late";label="遅れ";}   // 月のノルマに1でも届かなければ遅れ
   else if(gap> 0.05){key="ahead";label="先行";}
   return {key,label,progress,latest:+last.v,lastDate:last.d,plan,gap};
 }
