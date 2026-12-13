@@ -201,7 +201,6 @@ const TEMPLATES = [
   {name:"50m走", unit:"秒", start:8.0, target:7.2, lower:true, todo:["週2回 スタートダッシュ10本","もも上げ・バウンディング"]},
   {name:"1対1の勝率", unit:"%", start:30, target:60, lower:false, todo:["毎練習 1対1を記録する","間合いと体の向きを意識"]},
   {name:"逆足キック", unit:"/10本", start:3, target:8, lower:false, todo:["壁当て 逆足だけで100本","10本中何本狙った所に行ったか数える"]},
-  {name:"自主練回数（累計）", unit:"回", start:0, target:100, lower:false, todo:["週3回以上 自主練する"]},
 ];
 
 /* ===== 計算 ===== */
@@ -519,7 +518,7 @@ function applySample(p){
   p.sampleApplied=true;
   if(!p.goal) p.goal="高校で特待生をとる";
   p.items=p.items||[];
-  [TEMPLATES[0],TEMPLATES[2],TEMPLATES[4]].forEach(t=>{ if(!p.items.some(it=>it.name===t.name)) p.items.push({id:uid(),...JSON.parse(JSON.stringify(t)),plan:{}}); });
+  [TEMPLATES[0],TEMPLATES[2]].forEach(t=>{ if(!p.items.some(it=>it.name===t.name)) p.items.push({id:uid(),...JSON.parse(JSON.stringify(t)),plan:{}}); });
 }
 function renderSetup(){
   const p=S.player; applySample(p);
@@ -551,7 +550,7 @@ function renderSetup(){
   </div>
   <div class="card">
     <h2>② 目標のために足りないことを書く</h2>
-    <div class="muted" style="margin-bottom:8px">数字で測れるようにするのがコツ。対人なら「1対1の勝率」、続けることなら「自主練回数（累計）」のように。</div>
+    <div class="muted" style="margin-bottom:8px">数字で測れるようにするのがコツ。対人なら「1対1の勝率」、キックなら「逆足で10本中何本狙った所に行ったか」のように。</div>
     <div id="items">${(p.items||[]).map(itemHTML).join("")}</div>
     <button type="button" class="btn ghost block" data-tpl="-1">＋ 項目を追加</button>
   </div>
@@ -595,8 +594,8 @@ function seed(){
     {id:"a1",...TEMPLATES[0],plan:{}},{id:"a2",...TEMPLATES[1],plan:{}},{id:"a3",...TEMPLATES[2],plan:{}}]};
   a.records={a1:mk(5,[80,110,140,170,200]),a2:mk(4,[7.95,7.85,7.8,7.7]),a3:mk(5,[30,32,33,35,36])};
   const b={id:uid(),number:"10",name:"サンプル 健太",goal:"県トレセンに選ばれる",startDate:s,deadline:dl,coachComment:"",records:{},items:[
-    {id:"b1",...TEMPLATES[0],plan:{}},{id:"b2",...TEMPLATES[4],plan:{}}]};
-  b.records={b1:mk(4,[60,100,150,190]),b2:mk(5,[8,18,27,37,46])};
+    {id:"b1",...TEMPLATES[0],plan:{}},{id:"b2",...TEMPLATES[3],plan:{}}]};
+  b.records={b1:mk(4,[60,100,150,190]),b2:mk(5,[3,4,4,5,6])};
   Store.writeLocal({[a.id]:a,[b.id]:b});
 }
 
